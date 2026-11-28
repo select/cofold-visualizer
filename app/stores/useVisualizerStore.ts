@@ -201,6 +201,7 @@ export const useVisualizerStore = defineStore('visualizer', {
         this.selectedBlockId = id
         this.selectedInputSourceId = null
         this.selectedOutputId = null
+        this.isFlowPlaying = false
       }
     },
 
@@ -229,6 +230,7 @@ export const useVisualizerStore = defineStore('visualizer', {
       this.selectedBlockId = meta.blockId
       this.selectedInputSourceId = null
       this.selectedOutputId = null
+      this.isFlowPlaying = false
       this.setBlockExpanded(meta.blockId, true)
       if (this.viewMode === 'canvas') {
         this.viewMode = 'split'
@@ -257,6 +259,7 @@ export const useVisualizerStore = defineStore('visualizer', {
         this.selectedBlockId = null
         this.selectedSubcomponent = null
         this.selectedOutputId = null
+        this.isFlowPlaying = false
       }
     },
 
@@ -282,6 +285,7 @@ export const useVisualizerStore = defineStore('visualizer', {
         this.selectedBlockId = null
         this.selectedSubcomponent = null
         this.selectedInputSourceId = null
+        this.isFlowPlaying = false
         if (this.viewMode === 'canvas') {
           this.viewMode = 'split'
         }

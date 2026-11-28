@@ -14,6 +14,11 @@ import type {
 } from '~/types/architecture'
 import { computeCameraFrameForBox } from './cameraFraming'
 import { buildCifComplex, type CifComplexResult } from './cifRibbon'
+import {
+  buildMonotonicEdgeCurve,
+  computeEdgePortOffsets,
+  type EdgeRoutingBlockBounds,
+} from '~/engine/edgeRouting'
 import { buildInPlaceDetailedBlock, type DetailedBlockVisual } from './InPlaceDetailBuilder'
 import { computeStageLayout, type ComputedStagePlate, type StageLayoutResult } from './stageLayout'
 import {
@@ -32,6 +37,7 @@ import {
   computeCycleGlow,
   computeEffectiveWaveSpeed,
   computeFollowAlpha,
+  computeOverviewPauseBlend,
   computeSceneFitDistance,
   computeStagePlateGlow,
   computeWaveGlow,
@@ -138,7 +144,7 @@ interface BlockVisual {
 
 interface EdgeVisual {
   spec: DataFlowEdge
-  curve: THREE.CatmullRomCurve3
+  curve: THREE.Curve<THREE.Vector3>
   ribbonMesh: THREE.Mesh
   ribbonMat: THREE.MeshBasicMaterial
   outlineLine: THREE.Line
@@ -1302,19 +1308,6 @@ export class SceneEngine {
     this.updateDynamicPairBiasEdge()
   }
 
-  private anchorToBlockFace(block: BlockVisual, targetPos: THREE.Vector3): THREE.Vector3 {
-    const center = block.group.position
-    const [sx, sy, sz] = this.getActiveBlockSize(block)
-    const dir = targetPos.clone().sub(center)
-    if (dir.lengthSq() < 1e-6) return center.clone()
-
-    const tx = Math.abs(dir.x) > 1e-5 ? sx / 2 / Math.abs(dir.x) : Infinity
-    const ty = Math.abs(dir.y) > 1e-5 ? sy / 2 / Math.abs(dir.y) : Infinity
-    const tz = Math.abs(dir.z) > 1e-5 ? sz / 2 / Math.abs(dir.z) : Infinity
-    const t = Math.min(tx, ty, tz, 1)
-    return center.clone().addScaledVector(dir, t)
-  }
-
   private addSmallArrow(
     parent: THREE.Group,
     from: THREE.Vector3,
@@ -1812,67 +1805,26 @@ export class SceneEngine {
     return block.group.position.x + block.spec.size[0] / 2
   }
 
+  private toRoutingBounds(block: BlockVisual): EdgeRoutingBlockBounds {
+    return {
+      position: [block.group.position.x, block.group.position.y, block.group.position.z],
+      size: this.getActiveBlockSize(block),
+      rightFaceX: this.getBlockRightFaceX(block),
+    }
+  }
+
+  private getEdgeRoutingBlockBounds(): Map<string, EdgeRoutingBlockBounds> {
+    const bounds = new Map<string, EdgeRoutingBlockBounds>()
+    for (const [id, visual] of this.blockVisuals) {
+      bounds.set(id, this.toRoutingBounds(visual))
+    }
+    return bounds
+  }
+
   private computeEdgePortOffsets(
     edges: DataFlowEdge[]
   ): Map<string, { startDy: number; endDy: number }> {
-    const result = new Map<string, { startDy: number; endDy: number }>()
-    for (const edge of edges) {
-      result.set(edge.id, { startDy: 0, endDy: 0 })
-    }
-
-    const outgoingByBlock = new Map<string, DataFlowEdge[]>()
-    const incomingByBlock = new Map<string, DataFlowEdge[]>()
-    for (const edge of edges) {
-      if (edge.kind === 'pair-bias') continue
-      const outList = outgoingByBlock.get(edge.from) ?? []
-      outList.push(edge)
-      outgoingByBlock.set(edge.from, outList)
-
-      if (edge.id === 'e-recycle-arc-pair') continue
-      const inList = incomingByBlock.get(edge.to) ?? []
-      inList.push(edge)
-      incomingByBlock.set(edge.to, inList)
-    }
-
-    const assignOffsets = (list: DataFlowEdge[], blockId: string, isOutgoing: boolean): void => {
-      if (list.length <= 1) return
-      const block = this.blockVisuals.get(blockId)
-      if (!block) return
-
-      const sorted = [...list].sort((a, b) => {
-        const getSortY = (e: DataFlowEdge): number => {
-          if (isOutgoing) {
-            if (e.kind === 'recycle') return 10
-            if (e.id === 'e-pf-pair-to-aux') return -5
-            return this.blockVisuals.get(e.to)?.group.position.y ?? 0
-          }
-          if (e.id === 'e-recycle-arc-single') return 10
-          if (e.id === 'e-pf-pair-to-aux') return -5
-          return this.blockVisuals.get(e.from)?.group.position.y ?? 0
-        }
-        return getSortY(b) - getSortY(a)
-      })
-
-      const sy = block.spec.size[1]
-      const spread = Math.min(sy * 0.64, (sorted.length - 1) * 0.8)
-      for (let i = 0; i < sorted.length; i++) {
-        const dy = (0.5 - i / (sorted.length - 1)) * spread
-        const entry = result.get(sorted[i]!.id)!
-        if (isOutgoing) {
-          entry.startDy = dy
-        } else {
-          entry.endDy = dy
-        }
-      }
-    }
-
-    for (const [blockId, list] of outgoingByBlock) {
-      assignOffsets(list, blockId, true)
-    }
-    for (const [blockId, list] of incomingByBlock) {
-      assignOffsets(list, blockId, false)
-    }
-    return result
+    return computeEdgePortOffsets(edges, this.getEdgeRoutingBlockBounds())
   }
 
   private getSingleRecycleSegments(
@@ -2011,23 +1963,22 @@ export class SceneEngine {
     toBlock: BlockVisual,
     startDy = 0,
     endDy = 0
-  ): THREE.CatmullRomCurve3 {
+  ): THREE.Curve<THREE.Vector3> {
     if (edge.kind === 'recycle') {
       return this.buildRecycleCurve(edge, fromBlock, toBlock, startDy, endDy)
     }
 
-    const rightCenter = new THREE.Vector3(
-      this.getBlockRightFaceX(fromBlock),
-      fromBlock.group.position.y + startDy,
-      fromBlock.group.position.z
-    )
-    const leftCenter = new THREE.Vector3(
-      toBlock.group.position.x - this.getActiveBlockSize(toBlock)[0] / 2,
-      toBlock.group.position.y + endDy,
-      toBlock.group.position.z
-    )
-
     if (edge.id === 'e-pf-pair-to-aux') {
+      const rightCenter = new THREE.Vector3(
+        this.getBlockRightFaceX(fromBlock),
+        fromBlock.group.position.y + startDy,
+        fromBlock.group.position.z
+      )
+      const leftCenter = new THREE.Vector3(
+        toBlock.group.position.x - this.getActiveBlockSize(toBlock)[0] / 2,
+        toBlock.group.position.y + endDy,
+        toBlock.group.position.z
+      )
       const enterX = rightCenter.x + 5.8
       const exitX = leftCenter.x - 5.2
       const lowY = -4.6
@@ -2055,66 +2006,18 @@ export class SceneEngine {
       return new THREE.CatmullRomCurve3(pts, false, 'centripetal')
     }
 
-    if (edge.id === 'e-atom-enc-skip-dec') {
-      const pts = SceneEngine.sampleEaseInOutCubic(rightCenter, leftCenter, 16)
-      return new THREE.CatmullRomCurve3(pts, false, 'centripetal')
-    }
-
-    if (edge.id === 'e-recycle-to-msa-stack') {
-      const bezier = new THREE.CubicBezierCurve3(
-        rightCenter,
-        new THREE.Vector3(
-          THREE.MathUtils.lerp(rightCenter.x, leftCenter.x, 0.35),
-          rightCenter.y,
-          rightCenter.z
-        ),
-        new THREE.Vector3(
-          THREE.MathUtils.lerp(rightCenter.x, leftCenter.x, 0.55),
-          leftCenter.y,
-          leftCenter.z
-        ),
-        leftCenter
-      )
-      const pts: THREE.Vector3[] = []
-      const samples = 24
-      for (let i = 0; i <= samples; i++) {
-        pts.push(bezier.getPoint(i / samples))
-      }
-      return new THREE.CatmullRomCurve3(pts, false, 'centripetal')
-    }
-
     const cps = this.currentLayout?.edgeControlPoints.get(edge.id) ?? edge.controlPoints
-    if (cps && cps.length > 0) {
-      if (leftCenter.x - rightCenter.x > 0.8) {
-        return new THREE.CatmullRomCurve3(
-          [rightCenter, ...cps.map(p => new THREE.Vector3(p[0], p[1], p[2])), leftCenter],
-          false,
-          'centripetal'
-        )
-      }
-      const start = this.anchorToBlockFace(fromBlock, toBlock.group.position)
-      const end = this.anchorToBlockFace(toBlock, fromBlock.group.position)
-      return new THREE.CatmullRomCurve3(
-        [start, ...cps.map(p => new THREE.Vector3(p[0], p[1], p[2])), end],
-        false,
-        'centripetal'
-      )
-    }
-
-    if (leftCenter.x - rightCenter.x > 0.8) {
-      const pts = SceneEngine.sampleEaseInOutCubic(rightCenter, leftCenter, 24)
-      return new THREE.CatmullRomCurve3(pts, false, 'centripetal')
-    }
-
-    const start = this.anchorToBlockFace(fromBlock, toBlock.group.position)
-    const end = this.anchorToBlockFace(toBlock, fromBlock.group.position)
-    const axis = Math.abs(end.y - start.y) > Math.abs(end.x - start.x) ? 'y' : 'x'
-    const pts = SceneEngine.sampleEaseInOutCubic(start, end, 20, axis)
-    return new THREE.CatmullRomCurve3(pts, false, 'centripetal')
+    return buildMonotonicEdgeCurve(
+      edge,
+      this.toRoutingBounds(fromBlock),
+      this.toRoutingBounds(toBlock),
+      { startDy, endDy },
+      cps
+    )
   }
 
   private buildRibbonArrowGeometries(
-    curve: THREE.CatmullRomCurve3,
+    curve: THREE.Curve<THREE.Vector3>,
     shaftWidth: number,
     headWidth: number,
     headLength: number,
@@ -2583,12 +2486,19 @@ export class SceneEngine {
     this.cameraFlying = true
   }
 
-  private expandBoxForBlock(box: THREE.Box3, blockId: string, visual: BlockVisual) {
+  private expandBoxForBlock(
+    box: THREE.Box3,
+    blockId: string,
+    visual: BlockVisual,
+    includeExternals = true
+  ) {
     const { x: bx, y: by, z: bz } = visual.group.position
     const [sx, sy, sz] = this.getActiveBlockSize(visual)
 
     box.expandByPoint(new THREE.Vector3(bx - sx / 2, by - sy / 2 - 1.0, bz - sz / 2))
     box.expandByPoint(new THREE.Vector3(bx + sx / 2, by + sy / 2 + 1.6, bz + sz / 2))
+
+    if (!includeExternals) return
 
     if (visual.externalInputGroup) {
       const extX = bx + visual.externalInputGroup.position.x
@@ -2633,7 +2543,7 @@ export class SceneEngine {
     for (const id of targetIds) {
       const visual = this.blockVisuals.get(id)
       if (visual) {
-        this.expandBoxForBlock(box, id, visual)
+        this.expandBoxForBlock(box, id, visual, true)
       }
     }
 
@@ -2671,7 +2581,7 @@ export class SceneEngine {
     if (!visual) return
 
     const box = new THREE.Box3()
-    this.expandBoxForBlock(box, blockId, visual)
+    this.expandBoxForBlock(box, blockId, visual, false)
 
     const nextFov = this.camera.aspect < 1.1 ? 46 : 44
     if (this.camera.fov !== nextFov) {
@@ -3410,6 +3320,9 @@ export class SceneEngine {
     this.wasOverviewWave = isOverviewWave
 
     const activeWaveT = this.overviewPauseRemaining > 0 ? -1 : this.overviewWaveTime
+    const pauseBlend = isOverviewWave
+      ? computeOverviewPauseBlend(this.overviewPauseRemaining, this.overviewPauseDuration)
+      : 0
     const waveGlow = (center: number, width = 0.085): number =>
       computeWaveGlow(activeWaveT, center, width)
 
@@ -3437,12 +3350,20 @@ export class SceneEngine {
           glow: sGlow,
         })
         plate.padMat.opacity = THREE.MathUtils.lerp(
-          this.isDark ? 0.05 : 0.04,
-          this.isDark ? 0.72 : 0.68,
-          sGlow
+          THREE.MathUtils.lerp(this.isDark ? 0.05 : 0.04, this.isDark ? 0.72 : 0.68, sGlow),
+          this.isDark ? 0.06 : 0.045,
+          pauseBlend
         )
-        plate.borderMat.opacity = THREE.MathUtils.lerp(this.isDark ? 0.18 : 0.15, 0.98, sGlow)
-        plate.headerMat.opacity = THREE.MathUtils.lerp(0.55, 1.0, sGlow)
+        plate.borderMat.opacity = THREE.MathUtils.lerp(
+          THREE.MathUtils.lerp(this.isDark ? 0.18 : 0.15, 0.98, sGlow),
+          this.isDark ? 0.26 : 0.22,
+          pauseBlend
+        )
+        plate.headerMat.opacity = THREE.MathUtils.lerp(
+          THREE.MathUtils.lerp(0.55, 1.0, sGlow),
+          1.0,
+          pauseBlend
+        )
       }
 
       if (
@@ -3473,16 +3394,20 @@ export class SceneEngine {
           extId === 'msa-embedder' || extId === 'template-embedder'
             ? Math.max(waveGlow(ext.phase, 0.07), cycleGlow(0.22, 0.024))
             : waveGlow(ext.phase, 0.07)
-        const matOp = THREE.MathUtils.lerp(this.isDark ? 0.3 : 0.24, 1.0, xGlow)
+        const matOp = THREE.MathUtils.lerp(
+          THREE.MathUtils.lerp(this.isDark ? 0.3 : 0.24, 1.0, xGlow),
+          1.0,
+          pauseBlend
+        )
         const arrOp = THREE.MathUtils.lerp(
-          this.isDark ? 0.1 : 0.09,
-          this.isDark ? 0.84 : 0.86,
-          xGlow
+          THREE.MathUtils.lerp(this.isDark ? 0.1 : 0.09, this.isDark ? 0.84 : 0.86, xGlow),
+          this.isDark ? 0.34 : 0.4,
+          pauseBlend
         )
         const outOp = THREE.MathUtils.lerp(
-          this.isDark ? 0.14 : 0.14,
-          this.isDark ? 0.92 : 0.95,
-          xGlow
+          THREE.MathUtils.lerp(this.isDark ? 0.14 : 0.14, this.isDark ? 0.92 : 0.95, xGlow),
+          this.isDark ? 0.4 : 0.48,
+          pauseBlend
         )
         for (const m of ext.materials) m.opacity = matOp
         for (const a of ext.arrows) {
@@ -3492,16 +3417,20 @@ export class SceneEngine {
       }
       for (const out of this.externalOutputVisuals.values()) {
         const oGlow = waveGlow(out.phase, 0.07)
-        const matScale = THREE.MathUtils.lerp(this.isDark ? 0.28 : 0.22, 1.0, oGlow)
+        const matScale = THREE.MathUtils.lerp(
+          THREE.MathUtils.lerp(this.isDark ? 0.28 : 0.22, 1.0, oGlow),
+          1.0,
+          pauseBlend
+        )
         const arrOp = THREE.MathUtils.lerp(
-          this.isDark ? 0.1 : 0.09,
-          this.isDark ? 0.84 : 0.86,
-          oGlow
+          THREE.MathUtils.lerp(this.isDark ? 0.1 : 0.09, this.isDark ? 0.84 : 0.86, oGlow),
+          this.isDark ? 0.34 : 0.4,
+          pauseBlend
         )
         const outOp = THREE.MathUtils.lerp(
-          this.isDark ? 0.14 : 0.14,
-          this.isDark ? 0.92 : 0.95,
-          oGlow
+          THREE.MathUtils.lerp(this.isDark ? 0.14 : 0.14, this.isDark ? 0.92 : 0.95, oGlow),
+          this.isDark ? 0.4 : 0.48,
+          pauseBlend
         )
         for (const m of out.materials) {
           const baseOp = (m.userData.baseOpacity as number | undefined) ?? 1.0
@@ -3524,7 +3453,11 @@ export class SceneEngine {
         ? 1
         : 0
     const animDiffFrac =
-      activeWaveT < 0 ? 0 : THREE.MathUtils.clamp((activeWaveT - 0.69) / 0.18, 0, 1)
+      activeWaveT < 0
+        ? this.overviewPauseRemaining > 0
+          ? 1
+          : 0
+        : THREE.MathUtils.clamp((activeWaveT - 0.69) / 0.18, 0, 1)
     if (isOverviewWave) {
       this.moleculeCloud?.setDiffusionStep(Math.round(animDiffFrac * 200))
     }
@@ -3537,39 +3470,47 @@ export class SceneEngine {
           trunkPhase !== undefined
             ? Math.max(cycleGlow(trunkPhase, 0.026), waveGlow(OVERVIEW_WAVE_PHASE[id] ?? 0.5, 0.07))
             : waveGlow(OVERVIEW_WAVE_PHASE[id] ?? 0.5, 0.07)
-        const blockOp = THREE.MathUtils.lerp(this.isDark ? 0.3 : 0.24, 1.0, glow)
-        const lineOp = THREE.MathUtils.lerp(
-          this.isDark ? 0.14 : 0.12,
-          this.isDark ? 0.85 : 0.9,
-          glow
+        const blockOp = THREE.MathUtils.lerp(
+          THREE.MathUtils.lerp(this.isDark ? 0.3 : 0.24, 1.0, glow),
+          0.96,
+          pauseBlend
         )
-        visual.group.scale.setScalar(1 + glow * 0.045)
+        const lineOp = THREE.MathUtils.lerp(
+          THREE.MathUtils.lerp(this.isDark ? 0.14 : 0.12, this.isDark ? 0.85 : 0.9, glow),
+          this.isDark ? 0.36 : 0.55,
+          pauseBlend
+        )
+        visual.group.scale.setScalar(1 + glow * (1 - pauseBlend) * 0.045)
         const sliceCount = visual.sliceMaterials.length
         let activeSliceIdx = -1
-        if (id === 'pairformer-pair' || id === 'pairformer-single') {
-          activeSliceIdx = Math.min(
-            sliceCount - 1,
-            Math.max(0, Math.round(animPfFrac * (sliceCount - 1)))
-          )
-          if (id === 'pairformer-pair' && activeSliceIdx !== this.lastOverviewPfSlice) {
-            this.lastOverviewPfSlice = activeSliceIdx
-            this.updateDynamicPairBiasEdge(1 + Math.round(animPfFrac * 47))
+        if (pauseBlend < 0.99) {
+          if (id === 'pairformer-pair' || id === 'pairformer-single') {
+            activeSliceIdx = Math.min(
+              sliceCount - 1,
+              Math.max(0, Math.round(animPfFrac * (sliceCount - 1)))
+            )
+            if (id === 'pairformer-pair' && activeSliceIdx !== this.lastOverviewPfSlice) {
+              this.lastOverviewPfSlice = activeSliceIdx
+              this.updateDynamicPairBiasEdge(1 + Math.round(animPfFrac * 47))
+            }
+          } else if (id === 'diffusion-transformer') {
+            activeSliceIdx = Math.min(
+              sliceCount - 1,
+              Math.max(0, Math.round(animDiffFrac * (sliceCount - 1)))
+            )
           }
-        } else if (id === 'diffusion-transformer') {
-          activeSliceIdx = Math.min(
-            sliceCount - 1,
-            Math.max(0, Math.round(animDiffFrac * (sliceCount - 1)))
-          )
         }
         visual.sliceMaterials.forEach((mat, idx) => {
           mat.opacity = blockOp
           if (idx === activeSliceIdx) {
             mat.emissive.copy(visual.baseColor)
-            mat.emissiveIntensity = this.isDark ? 0.65 : 0.45
-            mat.color.copy(visual.baseColor).lerp(new THREE.Color(0xffffff), 0.35)
+            mat.emissiveIntensity = (this.isDark ? 0.65 : 0.45) * (1 - pauseBlend)
+            mat.color
+              .copy(visual.baseColor)
+              .lerp(new THREE.Color(0xffffff), 0.35 + 0.65 * pauseBlend)
           } else {
             mat.emissive.copy(visual.baseColor)
-            mat.emissiveIntensity = glow * (this.isDark ? 0.35 : 0.22)
+            mat.emissiveIntensity = glow * (1 - pauseBlend) * (this.isDark ? 0.35 : 0.22)
             mat.color.setHex(0xffffff)
           }
         })
@@ -3725,20 +3666,20 @@ export class SceneEngine {
           eGlow = waveGlow(edgePhase, 0.07)
         }
         ev.ribbonMat.opacity = THREE.MathUtils.lerp(
-          this.isDark ? 0.1 : 0.09,
-          this.isDark ? 0.84 : 0.86,
-          eGlow
+          THREE.MathUtils.lerp(this.isDark ? 0.1 : 0.09, this.isDark ? 0.84 : 0.86, eGlow),
+          this.isDark ? 0.34 : 0.4,
+          pauseBlend
         )
         ev.outlineMat.opacity = THREE.MathUtils.lerp(
-          this.isDark ? 0.14 : 0.14,
-          this.isDark ? 0.92 : 0.95,
-          eGlow
+          THREE.MathUtils.lerp(this.isDark ? 0.14 : 0.14, this.isDark ? 0.92 : 0.95, eGlow),
+          this.isDark ? 0.4 : 0.48,
+          pauseBlend
         )
-        const beadScale = 0.85 + eGlow * 0.65
+        const beadScale = THREE.MathUtils.lerp(0.85 + eGlow * 0.65, 1.0, pauseBlend)
         for (const bead of ev.beads) {
           bead.scale.setScalar(beadScale)
           const bm = bead.material as THREE.MeshBasicMaterial
-          bm.opacity = THREE.MathUtils.lerp(0.25, 1.0, eGlow)
+          bm.opacity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.25, 1.0, eGlow), 1.0, pauseBlend)
         }
       } else if (ev.spec.kind === 'recycle' && this.recyclePulseBoost > 0) {
         ev.ribbonMat.opacity = Math.min(0.85, 0.62 + this.recyclePulseBoost * 0.24)

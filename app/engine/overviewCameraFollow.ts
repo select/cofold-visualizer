@@ -180,3 +180,22 @@ export function computeEffectiveWaveSpeed(
   const effectiveDwell = 1 + (dwellScale - 1) * dwellBlend
   return zoomScale * effectiveDwell
 }
+
+/**
+ * Returns a 0..1 blend factor for the between-cycle overview pause:
+ * 0 during the active wave, smoothly blending to 1 during the pause so the
+ * full 3D architecture is shown at un-dimmed opacity.
+ */
+export function computeOverviewPauseBlend(
+  pauseRemaining: number,
+  pauseDuration: number,
+  fadeDuration = 0.25
+): number {
+  if (pauseRemaining <= 0 || pauseDuration <= 0) return 0
+  if (fadeDuration <= 0) return 1
+  const elapsed = Math.max(0, pauseDuration - pauseRemaining)
+  const fadeIn = clamp01(elapsed / fadeDuration)
+  const fadeOut = clamp01(pauseRemaining / fadeDuration)
+  const t = Math.min(fadeIn, fadeOut)
+  return t * t * (3 - 2 * t)
+}

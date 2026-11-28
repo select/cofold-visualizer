@@ -124,4 +124,42 @@ describe('useVisualizerStore', () => {
     expect(store.detailLevel).toBe('detailed')
     expect(store.expandedCount).toBe(19)
   })
+
+  it('pauses flow animation when selecting any component, but not when clearing selection to null', () => {
+    const store = useVisualizerStore()
+
+    expect(store.isFlowPlaying).toBe(true)
+    store.selectBlock('pairformer-pair')
+    expect(store.isFlowPlaying).toBe(false)
+
+    // Clearing selection to null does not pause flow
+    store.isFlowPlaying = true
+    store.selectBlock(null)
+    expect(store.isFlowPlaying).toBe(true)
+
+    store.selectSubcomponent({
+      blockId: 'pairformer-pair',
+      subcomponentKey: 'triangle-mul-out',
+      label: 'Triangle Mul Out',
+    })
+    expect(store.isFlowPlaying).toBe(false)
+
+    store.isFlowPlaying = true
+    store.selectSubcomponent(null)
+    expect(store.isFlowPlaying).toBe(true)
+
+    store.selectInputSource('msa-embedder')
+    expect(store.isFlowPlaying).toBe(false)
+
+    store.isFlowPlaying = true
+    store.selectInputSource(null)
+    expect(store.isFlowPlaying).toBe(true)
+
+    store.selectOutput('structure-output')
+    expect(store.isFlowPlaying).toBe(false)
+
+    store.isFlowPlaying = true
+    store.selectOutput(null)
+    expect(store.isFlowPlaying).toBe(true)
+  })
 })

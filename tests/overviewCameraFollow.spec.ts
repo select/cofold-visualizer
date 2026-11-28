@@ -6,6 +6,7 @@ import {
   computeCycleGlow,
   computeEffectiveWaveSpeed,
   computeFollowAlpha,
+  computeOverviewPauseBlend,
   computeSceneFitDistance,
   computeStagePlateGlow,
   computeWaveGlow,
@@ -177,5 +178,24 @@ describe('overviewCameraFollow', () => {
         maxFollowDist: wideFit,
       })
     ).toBe(false)
+  })
+
+  it('computes smooth full-opacity pause blend between overview cycles', () => {
+    expect(computeOverviewPauseBlend(0, 3.0)).toBe(0)
+    expect(computeOverviewPauseBlend(-0.5, 3.0)).toBe(0)
+    expect(computeOverviewPauseBlend(3.0, 0)).toBe(0)
+
+    // At the very start and end of the pause, it blends smoothly from 0
+    expect(computeOverviewPauseBlend(3.0, 3.0, 0.25)).toBe(0)
+    expect(computeOverviewPauseBlend(2.875, 3.0, 0.25)).toBeCloseTo(0.5, 5)
+    expect(computeOverviewPauseBlend(0.125, 3.0, 0.25)).toBeCloseTo(0.5, 5)
+
+    // Throughout the middle of the pause, it is 1 (fully opaque)
+    expect(computeOverviewPauseBlend(2.5, 3.0, 0.25)).toBe(1)
+    expect(computeOverviewPauseBlend(1.5, 3.0, 0.25)).toBe(1)
+    expect(computeOverviewPauseBlend(0.5, 3.0, 0.25)).toBe(1)
+
+    // With fadeDuration=0, returns 1 immediately for any positive remaining time
+    expect(computeOverviewPauseBlend(3.0, 3.0, 0)).toBe(1)
   })
 })

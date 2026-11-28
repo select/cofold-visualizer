@@ -2708,10 +2708,6 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'template-embedder',
       kind: 'forward',
       label: 'z_cycle',
-      controlPoints: [
-        [-9.6, -0.4, 0.4],
-        [-6.5, -2.4, 2.2],
-      ],
     },
     {
       id: 'e-template-to-pf-pair',
@@ -2719,10 +2715,6 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'pairformer-pair',
       kind: 'residual',
       label: '+template pair',
-      controlPoints: [
-        [1.6, -2.5, 2.2],
-        [3.5, -2.0, 1.1],
-      ],
     },
     {
       id: 'e-s-input-to-msa-emb',
@@ -2743,10 +2735,6 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'msa-stack',
       kind: 'forward',
       label: 'z_cycle',
-      controlPoints: [
-        [-8.6, 0.6, -1.0],
-        [-5.4, 3.5, -2.0],
-      ],
     },
     {
       id: 'e-msa-stack-to-pf-pair',
@@ -2754,10 +2742,6 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'pairformer-pair',
       kind: 'residual',
       label: 'OPM → z',
-      controlPoints: [
-        [2.0, 4.2, -1.8],
-        [3.2, -0.8, -0.1],
-      ],
     },
     {
       id: 'e-recycle-to-pf-single',
@@ -2765,10 +2749,6 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'pairformer-single',
       kind: 'forward',
       label: 's_cycle',
-      controlPoints: [
-        [-7.0, 0.5, -0.8],
-        [-1.0, 2.2, -1.3],
-      ],
     },
     {
       id: 'e-recycle-to-pf-pair',
@@ -2776,10 +2756,6 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'pairformer-pair',
       kind: 'forward',
       label: 'z_cycle',
-      controlPoints: [
-        [-7.0, 0.0, -0.2],
-        [-1.0, -1.4, 0.3],
-      ],
     },
     {
       id: 'e-pf-pair-to-single',
