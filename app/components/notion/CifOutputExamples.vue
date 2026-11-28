@@ -4,19 +4,41 @@ import { parseMmCif, PLDDT_COLORS } from '~/engine/cifRibbon'
 import { CIF_PRESETS, getCifPresetById } from '~/models/cifExamples'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 
+const props = withDefaults(
+  defineProps<{
+    target?: 'output' | 'template'
+  }>(),
+  {
+    target: 'output',
+  }
+)
+
 const store = useVisualizerStore()
+
+const isTemplate = computed(() => props.target === 'template')
+const selectedId = computed(() =>
+  isTemplate.value ? store.selectedTemplateCifId : store.selectedCifId
+)
+const customName = computed(() =>
+  isTemplate.value ? store.customTemplateCifName : store.customCifName
+)
+const activeCifText = computed(() => (isTemplate.value ? store.templateCifText : store.cifText))
+const headerTitle = computed(() =>
+  isTemplate.value ? 'Template Structure (.cif) Loader' : '3D Structure (.cif) Loader'
+)
+const accentColor = computed(() => (isTemplate.value ? '#14b8a6' : '#ea580c'))
 
 const dropdownOpen = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const loadError = ref<string | null>(null)
 
 const activePreset = computed(() =>
-  store.selectedCifId === 'custom' ? null : (getCifPresetById(store.selectedCifId) ?? null)
+  selectedId.value === 'custom' ? null : (getCifPresetById(selectedId.value) ?? null)
 )
 
 const displayLabel = computed(() => {
-  if (store.selectedCifId === 'custom') {
-    return store.customCifName || 'Custom mmCIF file'
+  if (selectedId.value === 'custom') {
+    return customName.value || 'Custom mmCIF file'
   }
   return activePreset.value
     ? `${activePreset.value.pdbId} — ${activePreset.value.name}`
@@ -24,7 +46,7 @@ const displayLabel = computed(() => {
 })
 
 const parsedStats = computed(() => {
-  const parsed = parseMmCif(store.cifText)
+  const parsed = parseMmCif(activeCifText.value)
   const residues = parsed.segments.flat()
   const chains = [...new Set(residues.map(r => r.chainId))]
   const helices = residues.filter(r => r.kind === 'H').length
@@ -43,7 +65,11 @@ const parsedStats = computed(() => {
 
 function selectPreset(id: string) {
   loadError.value = null
-  store.selectCifPreset(id)
+  if (isTemplate.value) {
+    store.selectTemplateCifPreset(id)
+  } else {
+    store.selectCifPreset(id)
+  }
   dropdownOpen.value = false
 }
 
@@ -63,7 +89,11 @@ async function handleFileChange(event: Event) {
       loadError.value = 'No polymer backbone or ligand atoms found in this file.'
       return
     }
-    store.loadCustomCif(file.name, text)
+    if (isTemplate.value) {
+      store.loadCustomTemplateCif(file.name, text)
+    } else {
+      store.loadCustomCif(file.name, text)
+    }
     dropdownOpen.value = false
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : 'Failed to read .cif file'
@@ -81,8 +111,8 @@ async function handleFileChange(event: Event) {
       class="flex flex-wrap items-center justify-between gap-2 border-b border-n-border px-4 py-2.5"
     >
       <div class="flex items-center gap-2">
-        <span class="i-lucide-box h-4 w-4 text-[#ea580c]"></span>
-        <h3 class="text-[13.5px] font-semibold text-n-text">3D Structure (.cif) Loader</h3>
+        <span class="i-lucide-box h-4 w-4" :style="{ color: accentColor }"></span>
+        <h3 class="text-[13.5px] font-semibold text-n-text">{{ headerTitle }}</h3>
       </div>
       <div class="flex items-center gap-2">
         <span v-if="activePreset" class="n-pill n-mono !text-[11px]">
@@ -129,7 +159,8 @@ async function handleFileChange(event: Event) {
 
         <button
           type="button"
-          class="flex w-full items-center justify-between gap-2 rounded-md border border-n-border bg-n-bg px-3 py-2 text-left text-[12.5px] text-n-text transition-colors hover:bg-n-hover focus:border-[#ea580c] focus:outline-none"
+          class="flex w-full items-center justify-between gap-2 rounded-md border border-n-border bg-n-bg px-3 py-2 text-left text-[12.5px] text-n-text transition-colors hover:bg-n-hover focus:outline-none"
+          :class="isTemplate ? 'focus:border-[#14b8a6]' : 'focus:border-[#ea580c]'"
           aria-haspopup="listbox"
           :aria-expanded="dropdownOpen"
           @click="dropdownOpen = !dropdownOpen"
@@ -154,9 +185,9 @@ async function handleFileChange(event: Event) {
             :key="preset.id"
             type="button"
             role="option"
-            :aria-selected="store.selectedCifId === preset.id"
+            :aria-selected="selectedId === preset.id"
             class="flex w-full items-center justify-between gap-3 border-b border-n-border/60 px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-n-hover"
-            :class="{ 'bg-n-active/60': store.selectedCifId === preset.id }"
+            :class="{ 'bg-n-active/60': selectedId === preset.id }"
             @mousedown.prevent="selectPreset(preset.id)"
           >
             <div class="min-w-0 flex-1">

@@ -51,6 +51,11 @@ function inspectBlock(id: string) {
   if (store.viewMode === 'canvas') store.setViewMode('split')
   emit('navigate')
 }
+
+function openGlossaryIndex() {
+  store.openGlossary('index')
+  emit('navigate')
+}
 </script>
 
 <template>
@@ -253,6 +258,18 @@ function inspectBlock(id: string) {
           </li>
         </ul>
       </div>
+
+      <!-- Reference -->
+      <p class="mt-4 px-2 py-1 text-[11px] font-medium text-n-muted">Reference</p>
+      <button
+        type="button"
+        class="n-row w-full text-left"
+        :data-active="Boolean(store.activeGlossaryTermId)"
+        @click="openGlossaryIndex"
+      >
+        <span class="i-lucide-book-a h-4 w-4 shrink-0 opacity-80"></span>
+        <span class="truncate text-[13px]">Glossary &amp; Abbreviations</span>
+      </button>
     </nav>
 
     <!-- Footer -->

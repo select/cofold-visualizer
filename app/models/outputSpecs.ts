@@ -20,6 +20,12 @@ export const OUTPUT_SPECS: Record<OutputId, OutputSpec> = {
     description:
       'Calibrated structure confidence outputs predicted by the 4-block Auxiliary Pairformer and Confidence Heads: per-atom/per-residue pLDDT (0–100), pairwise Predicted Aligned Error (PAE), Predicted Distance Error (PDE), and sample ranking score (0.2·pTM + 0.8·ipTM).',
     sourceBlockIds: ['confidence-outputs'],
+    references: [
+      {
+        label: 'EMBL-EBI AlphaFold Training — pLDDT: Understanding local confidence',
+        url: 'https://www.ebi.ac.uk/training/online/courses/alphafold/inputs-and-outputs/evaluating-alphafolds-predicted-structures-using-confidence-scores/plddt-understanding-local-confidence/',
+      },
+    ],
   },
 }
 

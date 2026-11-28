@@ -1,24 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 
 const store = useVisualizerStore()
 const hudRef = ref<HTMLElement | null>(null)
-const recycleOpen = ref(false)
-
-watch(
-  () => store.activeStep?.interactiveHint,
-  hint => {
-    recycleOpen.value = hint === 'cycle'
-  },
-  { immediate: true }
-)
-
-const fillPercent = computed(() => `${((store.recycleCycle - 1) / 9) * 100}%`)
-
-function onSlider(event: Event) {
-  store.setRecycleCycle(Number((event.target as HTMLInputElement).value))
-}
 
 const hovered = computed(() =>
   store.hoveredBlock &&
@@ -35,6 +20,23 @@ const hoveredInput = computed(() =>
     ? store.hoveredInputSource
     : null
 )
+
+const hoveredSub = computed(() => {
+  const sub = store.hoveredSubcomponent
+  if (!sub || hovered.value || hoveredInput.value) return null
+  if (
+    store.selectedSubcomponent?.blockId === sub.blockId &&
+    store.selectedSubcomponent?.subcomponentKey === sub.subcomponentKey
+  ) {
+    return null
+  }
+  const parent = store.activeModel.blocks.find(b => b.id === sub.blockId)
+  return {
+    meta: sub,
+    parentLabel: parent?.shortLabel ?? sub.blockId,
+    accentColor: sub.color ?? parent?.color ?? '#6366f1',
+  }
+})
 
 const selectedExpandable = computed(() =>
   store.selectedBlock?.detailedSpec ? store.selectedBlock : null
@@ -72,6 +74,23 @@ const tooltipStyle = computed(() => {
           :style="{ backgroundColor: selectedExpandable.color }"
         ></span>
         <span class="truncate font-medium text-n-text">{{ selectedExpandable.shortLabel }}</span>
+        <template v-if="store.selectedSubcomponent?.blockId === selectedExpandable.id">
+          <span class="i-lucide-chevron-right h-3.5 w-3.5 shrink-0 text-n-muted"></span>
+          <span
+            class="inline-flex items-center gap-1 rounded bg-n-active px-1.5 py-0.5 text-[11.5px] font-medium text-n-text"
+          >
+            <span class="truncate max-w-[180px]">{{ store.selectedSubcomponent.label }}</span>
+            <button
+              type="button"
+              class="ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded text-n-muted hover:bg-n-hover hover:text-n-text"
+              aria-label="Clear subcomponent selection"
+              title="Back to block"
+              @click="store.selectSubcomponent(null)"
+            >
+              <span class="i-lucide-x h-3 w-3"></span>
+            </button>
+          </span>
+        </template>
         <div class="mx-0.5 h-3.5 w-px shrink-0 bg-n-border"></div>
         <button
           type="button"
@@ -150,34 +169,37 @@ const tooltipStyle = computed(() => {
       </div>
     </Transition>
 
+    <!-- Hovered subcomponent tooltip -->
+    <Transition name="n-pop">
+      <div
+        v-if="hoveredSub"
+        :key="`${hoveredSub.meta.blockId}:${hoveredSub.meta.subcomponentKey}`"
+        class="n-surface-float absolute max-w-[min(320px,calc(100%-24px))] px-3 py-2.5"
+        :style="tooltipStyle"
+        role="status"
+      >
+        <div class="flex items-center gap-2">
+          <span
+            class="h-2 w-2 shrink-0 rounded-full"
+            :style="{ backgroundColor: hoveredSub.accentColor }"
+          ></span>
+          <span class="truncate text-[13px] font-medium text-n-text">{{
+            hoveredSub.meta.label
+          }}</span>
+        </div>
+        <div class="mt-1 flex items-center gap-1.5 pl-4 text-[11.5px] text-n-muted">
+          <span class="truncate">in {{ hoveredSub.parentLabel }}</span>
+        </div>
+        <p class="mt-1.5 flex items-center gap-1 pl-4 text-[11px] text-n-muted">
+          <span class="i-lucide-mouse-pointer-click h-3 w-3"></span>
+          Click to inspect internals &amp; code
+        </p>
+      </div>
+    </Transition>
+
     <!-- Bottom control dock -->
     <div class="absolute inset-x-0 bottom-3 flex justify-center px-3">
       <div class="n-surface-float pointer-events-auto w-fit max-w-full overflow-hidden">
-        <div class="n-collapse" :data-open="recycleOpen">
-          <div>
-            <div class="border-b border-n-border px-3.5 pb-2.5 pt-3">
-              <div class="flex items-baseline justify-between gap-3">
-                <span class="text-[12px] font-medium text-n-text">Recycle cycle</span>
-                <span class="n-mono text-[11.5px] tabular-nums text-n-muted"
-                  >{{ store.recycleCycle }} / 10</span
-                >
-              </div>
-              <input
-                class="n-range mt-2"
-                type="range"
-                :min="1"
-                :max="10"
-                step="1"
-                :value="store.recycleCycle"
-                aria-label="Recycle cycle"
-                :style="{ '--n-range-fill': fillPercent }"
-                @input="onSlider"
-              />
-              <p class="mt-1 text-[11px] text-n-muted">Trunk outputs fed back into the next pass</p>
-            </div>
-          </div>
-        </div>
-
         <div class="flex items-center gap-0.5 px-1.5 py-1.5">
           <button
             type="button"
@@ -221,22 +243,6 @@ const tooltipStyle = computed(() => {
           </span>
 
           <div class="mx-1 h-4 w-px bg-n-border"></div>
-
-          <button
-            type="button"
-            :aria-expanded="recycleOpen"
-            class="n-btn !h-7 !gap-1 !px-1.5 !text-[12px]"
-            :class="recycleOpen && '!bg-n-active !text-n-text'"
-            title="Recycle"
-            @click="recycleOpen = !recycleOpen"
-          >
-            <span class="i-lucide-repeat h-3.5 w-3.5 shrink-0"></span>
-            <span class="hidden sm:inline">Recycle</span>
-            <span
-              v-if="store.activeStep?.interactiveHint === 'cycle'"
-              class="h-1.5 w-1.5 rounded-full bg-n-accent"
-            ></span>
-          </button>
 
           <button
             type="button"

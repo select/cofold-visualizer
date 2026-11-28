@@ -120,7 +120,12 @@ export interface WalkthroughStep {
   interactiveHint?: InteractiveHint | null
 }
 
-export type InputSourceId = 'dna-sequence' | 'protein-sequence' | 'small-molecule' | 'msa-a3m'
+export type InputSourceId =
+  | 'dna-sequence'
+  | 'protein-sequence'
+  | 'small-molecule'
+  | 'msa-a3m'
+  | 'template-cif'
 
 export interface InputSourceSpec {
   id: InputSourceId
@@ -131,6 +136,10 @@ export interface InputSourceSpec {
   color: string
   formatBadge: string
   description: string
+  references?: Array<{
+    label: string
+    url: string
+  }>
 }
 
 export type OutputId = 'cif-structure' | 'confidence-scores'
@@ -143,6 +152,81 @@ export interface OutputSpec {
   formatBadge: string
   description: string
   sourceBlockIds: string[]
+  references?: Array<{
+    label: string
+    url: string
+  }>
+}
+
+export interface SubcomponentMeta {
+  /** Unique key within the parent block, e.g. 'query-weights' */
+  subcomponentKey: string
+  /** Parent block id, e.g. 'pairformer-single' */
+  blockId: string
+  /** Human-readable display label, e.g. 'Query Weights' */
+  label: string
+  /** Shared conceptual documentation topic id, e.g. 'qkv-projections' */
+  topicId: string
+  /** Key into the subcomponent CodeRef registry, e.g. 'query-weights' */
+  codeRefKey: string
+  /** Optional accent hex color for UI pills/badges */
+  color?: string
+}
+
+export type SubcomponentVisualKind =
+  | 'layernorm-variants'
+  | 'qkv-projection-diagram'
+  | 'triangle-update-diagram'
+  | 'swiglu-gate-diagram'
+  | 'edm-schedule-curve'
+  | 'distogram-diagram'
+
+export interface SubcomponentTopicSpec {
+  id: string
+  title: string
+  subtitle: string
+  icon: string
+  summary: string
+  formula?: string
+  callout?: {
+    icon: string
+    tone: CalloutTone
+    text: string
+  }
+  visual?: SubcomponentVisualKind
+  details: Array<{
+    title: string
+    body: string
+  }>
+}
+
+export type StagePlateKind = 'external-input' | 'stage' | 'external-output'
+
+export interface StagePlateSpec {
+  id: string
+  title: string
+  kind: StagePlateKind
+  /** Hex color number (e.g. 0x9333ea) */
+  color: number
+  /** Block `stageId`s grouped onto this plate (for kind === 'stage') */
+  blockStageIds?: string[]
+  /** Optional explicit block IDs override (takes precedence if provided) */
+  blockIds?: string[]
+  /** For external-output plates: which OutputId visual sits on this plate */
+  outputId?: OutputId
+  /** Optional source block IDs feeding an external-output plate */
+  sourceBlockIds?: string[]
+  /** Minimum plate width/depth (required for external plates with no TensorBlock3D children) */
+  minWidth?: number
+  minDepth?: number
+  /** Horizontal/depth padding around contained blocks (defaults: padX = 1.5, padZ = 1.2) */
+  padX?: number
+  padZ?: number
+  /** Overview wave highlight timing (optional; auto-distributed evenly if omitted) */
+  phase?: number
+  waveWidth?: number
+  /** Optional trunk recycle wave peak center (e.g. 0.24, 0.52) */
+  recyclePhase?: number
 }
 
 export type ModelStatus = 'available' | 'coming-soon'
@@ -166,6 +250,7 @@ export interface FoldingModelSpec {
     label: string
     value: string
   }>
+  stages?: StagePlateSpec[]
   blocks: TensorBlock3D[]
   edges: DataFlowEdge[]
   steps: WalkthroughStep[]

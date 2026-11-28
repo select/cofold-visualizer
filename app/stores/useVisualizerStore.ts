@@ -10,6 +10,7 @@ import type {
   InputSourceSpec,
   OutputId,
   OutputSpec,
+  SubcomponentMeta,
   TensorBlock3D,
   WalkthroughStep,
 } from '~/types/architecture'
@@ -29,10 +30,13 @@ export const useVisualizerStore = defineStore('visualizer', {
     activeStepIndex: 0,
     selectedBlockId: null as string | null,
     hoveredBlockId: null as string | null,
+    selectedSubcomponent: null as SubcomponentMeta | null,
+    hoveredSubcomponent: null as SubcomponentMeta | null,
     selectedInputSourceId: null as InputSourceId | null,
     hoveredInputSourceId: null as InputSourceId | null,
     selectedOutputId: null as OutputId | null,
     hoveredOutputId: null as OutputId | null,
+    activeGlossaryTermId: null as string | null,
     hoverPointer: null as { x: number; y: number } | null,
     theme: 'light' as VisualizerTheme,
     isFlowPlaying: true,
@@ -40,9 +44,13 @@ export const useVisualizerStore = defineStore('visualizer', {
     cameraResetNonce: 0,
     viewMode: 'split' as VisualizerViewMode,
     expandedBlockIds: [] as string[],
+    expandedStackBlockIds: [] as string[],
     selectedCifId: CIF_PRESETS[0]!.id as string,
     customCifName: '' as string,
     cifText: CIF_PRESETS[0]!.cifText as string,
+    selectedTemplateCifId: CIF_PRESETS[1]!.id as string,
+    customTemplateCifName: null as string | null,
+    templateCifText: CIF_PRESETS[1]!.cifText as string,
     sidebarOpen: true,
     commandPaletteOpen: false,
   }),
@@ -112,6 +120,10 @@ export const useVisualizerStore = defineStore('visualizer', {
       return (id: string) => this.expandedBlockIds.includes(id)
     },
 
+    isBlockStackMulti(): (id: string) => boolean {
+      return (id: string) => this.expandedStackBlockIds.includes(id)
+    },
+
     expandedCount(state): number {
       return state.expandedBlockIds.length
     },
@@ -134,10 +146,14 @@ export const useVisualizerStore = defineStore('visualizer', {
       this.activeStepIndex = 0
       this.selectedBlockId = null
       this.hoveredBlockId = null
+      this.selectedSubcomponent = null
+      this.hoveredSubcomponent = null
       this.selectedInputSourceId = null
       this.hoveredInputSourceId = null
       this.selectedOutputId = null
       this.hoveredOutputId = null
+      this.expandedStackBlockIds = []
+      this.activeGlossaryTermId = null
       this.hoverPointer = null
       this.expandedBlockIds = []
       this.cameraResetNonce += 1
@@ -148,8 +164,10 @@ export const useVisualizerStore = defineStore('visualizer', {
       if (total === 0) return
       this.activeStepIndex = clampInt(index, 0, total - 1)
       this.selectedBlockId = null
+      this.selectedSubcomponent = null
       this.selectedInputSourceId = null
       this.selectedOutputId = null
+      this.activeGlossaryTermId = null
     },
 
     goToStepById(stepId: string) {
@@ -172,6 +190,8 @@ export const useVisualizerStore = defineStore('visualizer', {
     },
 
     selectBlock(id: string | null) {
+      this.selectedSubcomponent = null
+      this.activeGlossaryTermId = null
       if (id === null) {
         this.selectedBlockId = null
         return
@@ -189,15 +209,53 @@ export const useVisualizerStore = defineStore('visualizer', {
       if (id !== null) {
         this.hoveredInputSourceId = null
         this.hoveredOutputId = null
-      } else if (this.hoveredInputSourceId === null && this.hoveredOutputId === null) {
+        this.hoveredSubcomponent = null
+      } else if (
+        this.hoveredInputSourceId === null &&
+        this.hoveredOutputId === null &&
+        this.hoveredSubcomponent === null
+      ) {
+        this.hoverPointer = null
+      }
+    },
+
+    selectSubcomponent(meta: SubcomponentMeta | null) {
+      this.activeGlossaryTermId = null
+      if (meta === null) {
+        this.selectedSubcomponent = null
+        return
+      }
+      this.selectedSubcomponent = meta
+      this.selectedBlockId = meta.blockId
+      this.selectedInputSourceId = null
+      this.selectedOutputId = null
+      this.setBlockExpanded(meta.blockId, true)
+      if (this.viewMode === 'canvas') {
+        this.viewMode = 'split'
+      }
+    },
+
+    hoverSubcomponent(meta: SubcomponentMeta | null) {
+      this.hoveredSubcomponent = meta
+      if (meta !== null) {
+        this.hoveredBlockId = null
+        this.hoveredInputSourceId = null
+        this.hoveredOutputId = null
+      } else if (
+        this.hoveredBlockId === null &&
+        this.hoveredInputSourceId === null &&
+        this.hoveredOutputId === null
+      ) {
         this.hoverPointer = null
       }
     },
 
     selectInputSource(id: InputSourceId | null) {
       this.selectedInputSourceId = id
+      this.activeGlossaryTermId = null
       if (id !== null) {
         this.selectedBlockId = null
+        this.selectedSubcomponent = null
         this.selectedOutputId = null
       }
     },
@@ -207,20 +265,38 @@ export const useVisualizerStore = defineStore('visualizer', {
       if (id !== null) {
         this.hoveredBlockId = null
         this.hoveredOutputId = null
-      } else if (this.hoveredBlockId === null && this.hoveredOutputId === null) {
+        this.hoveredSubcomponent = null
+      } else if (
+        this.hoveredBlockId === null &&
+        this.hoveredOutputId === null &&
+        this.hoveredSubcomponent === null
+      ) {
         this.hoverPointer = null
       }
     },
 
     selectOutput(id: OutputId | null) {
       this.selectedOutputId = id
+      this.activeGlossaryTermId = null
       if (id !== null) {
         this.selectedBlockId = null
+        this.selectedSubcomponent = null
         this.selectedInputSourceId = null
         if (this.viewMode === 'canvas') {
           this.viewMode = 'split'
         }
       }
+    },
+
+    openGlossary(termId = 'index') {
+      this.activeGlossaryTermId = termId
+      if (this.viewMode === 'canvas') {
+        this.viewMode = 'split'
+      }
+    },
+
+    closeGlossary() {
+      this.activeGlossaryTermId = null
     },
 
     selectCifPreset(id: string) {
@@ -237,12 +313,31 @@ export const useVisualizerStore = defineStore('visualizer', {
       this.cifText = text
     },
 
+    selectTemplateCifPreset(id: string) {
+      const preset = getCifPresetById(id)
+      if (!preset) return
+      this.selectedTemplateCifId = preset.id
+      this.customTemplateCifName = null
+      this.templateCifText = preset.cifText
+    },
+
+    loadCustomTemplateCif(name: string, text: string) {
+      this.selectedTemplateCifId = 'custom'
+      this.customTemplateCifName = name
+      this.templateCifText = text
+    },
+
     hoverOutput(id: OutputId | null) {
       this.hoveredOutputId = id
       if (id !== null) {
         this.hoveredBlockId = null
         this.hoveredInputSourceId = null
-      } else if (this.hoveredBlockId === null && this.hoveredInputSourceId === null) {
+        this.hoveredSubcomponent = null
+      } else if (
+        this.hoveredBlockId === null &&
+        this.hoveredInputSourceId === null &&
+        this.hoveredSubcomponent === null
+      ) {
         this.hoverPointer = null
       }
     },
@@ -280,6 +375,13 @@ export const useVisualizerStore = defineStore('visualizer', {
       if (!block?.detailedSpec) return
       if (this.expandedBlockIds.includes(id)) {
         this.expandedBlockIds = this.expandedBlockIds.filter(x => x !== id)
+        this.expandedStackBlockIds = this.expandedStackBlockIds.filter(x => x !== id)
+        if (this.selectedSubcomponent?.blockId === id) {
+          this.selectedSubcomponent = null
+        }
+        if (this.hoveredSubcomponent?.blockId === id) {
+          this.hoveredSubcomponent = null
+        }
       } else {
         this.expandedBlockIds = [...this.expandedBlockIds, id]
       }
@@ -293,7 +395,32 @@ export const useVisualizerStore = defineStore('visualizer', {
         this.expandedBlockIds = [...this.expandedBlockIds, id]
       } else if (!expanded && has) {
         this.expandedBlockIds = this.expandedBlockIds.filter(x => x !== id)
+        this.expandedStackBlockIds = this.expandedStackBlockIds.filter(x => x !== id)
+        if (this.selectedSubcomponent?.blockId === id) {
+          this.selectedSubcomponent = null
+        }
+        if (this.hoveredSubcomponent?.blockId === id) {
+          this.hoveredSubcomponent = null
+        }
       }
+    },
+
+    setBlockStackMulti(id: string, multi: boolean) {
+      const block = this.activeModel.blocks.find(b => b.id === id)
+      if (!block?.detailedSpec || (block.stackCount ?? 1) <= 1) return
+      if (multi && !this.expandedBlockIds.includes(id)) {
+        this.expandedBlockIds = [...this.expandedBlockIds, id]
+      }
+      const has = this.expandedStackBlockIds.includes(id)
+      if (multi && !has) {
+        this.expandedStackBlockIds = [...this.expandedStackBlockIds, id]
+      } else if (!multi && has) {
+        this.expandedStackBlockIds = this.expandedStackBlockIds.filter(x => x !== id)
+      }
+    },
+
+    toggleBlockStackMulti(id: string) {
+      this.setBlockStackMulti(id, !this.expandedStackBlockIds.includes(id))
     },
 
     expandAllBlocks() {
@@ -302,6 +429,9 @@ export const useVisualizerStore = defineStore('visualizer', {
 
     collapseAllBlocks() {
       this.expandedBlockIds = []
+      this.expandedStackBlockIds = []
+      this.selectedSubcomponent = null
+      this.hoveredSubcomponent = null
     },
 
     setDetailLevel(level: 'simplified' | 'detailed') {

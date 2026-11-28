@@ -2,13 +2,25 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import CodeSnippetViewer from '~/components/notion/CodeSnippetViewer.vue'
 import CifOutputExamples from '~/components/notion/CifOutputExamples.vue'
+import ConfidenceMetricsGuide from '~/components/notion/ConfidenceMetricsGuide.vue'
+import GlossaryPageView from '~/components/notion/GlossaryPageView.vue'
+import GlossaryText from '~/components/notion/GlossaryText.vue'
 import InputSourceExamples from '~/components/notion/InputSourceExamples.vue'
 import NotionToggle from '~/components/notion/NotionToggle.vue'
+import SubcomponentVisual from '~/components/notion/visuals/SubcomponentVisual.vue'
+import {
+  getSiblingCodeRefsForTopic,
+  getSubcomponentCodeRef,
+  getSubcomponentTopic,
+} from '~/models/subcomponentDocs'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 import type {
+  CodeRef,
   InputSourceId,
   InputSourceSpec,
   OutputSpec,
+  SubcomponentMeta,
+  SubcomponentTopicSpec,
   TensorBlock3D,
   WalkthroughStep,
 } from '~/types/architecture'
@@ -20,8 +32,39 @@ const scrollRef = ref<HTMLElement | null>(null)
 
 const step = computed<WalkthroughStep | null>(() => store.activeStep)
 const block = computed<TensorBlock3D | null>(() => store.selectedBlock)
+const subcomponent = computed<SubcomponentMeta | null>(() => store.selectedSubcomponent)
 const inputSource = computed<InputSourceSpec | null>(() => store.selectedInputSource)
 const outputSpec = computed<OutputSpec | null>(() => store.selectedOutput)
+
+const subcomponentParentBlock = computed<TensorBlock3D | null>(() => {
+  if (!subcomponent.value) return null
+  return blockById.value.get(subcomponent.value.blockId) ?? block.value
+})
+
+const subcomponentTopic = computed<SubcomponentTopicSpec | null>(() => {
+  if (!subcomponent.value) return null
+  return getSubcomponentTopic(subcomponent.value.topicId)
+})
+
+const subcomponentCodeRef = computed<CodeRef | null>(() => {
+  if (!subcomponent.value) return null
+  return getSubcomponentCodeRef(subcomponent.value.codeRefKey)
+})
+
+const subcomponentSiblings = computed(() => {
+  if (!subcomponentTopic.value) return []
+  return getSiblingCodeRefsForTopic(subcomponentTopic.value.id)
+})
+
+function selectSiblingSubcomponent(sib: { codeRefKey: string; label: string }) {
+  if (!subcomponent.value) return
+  store.selectSubcomponent({
+    ...subcomponent.value,
+    subcomponentKey: sib.codeRefKey,
+    codeRefKey: sib.codeRefKey,
+    label: sib.label,
+  })
+}
 
 const outputSourceBlocks = computed<TensorBlock3D[]>(() => {
   if (!outputSpec.value) return []
@@ -40,6 +83,7 @@ const blockInputExampleMode = computed<InputSourceId | null>(() => {
   if (id === 'input-features') return 'dna-sequence'
   if (id === 'ref-conformers') return 'small-molecule'
   if (id === 'msa-embedder') return 'msa-a3m'
+  if (id === 'template-embedder') return 'template-cif'
   return null
 })
 
@@ -103,8 +147,10 @@ watch(
   () => [
     store.activeStepIndex,
     store.selectedBlockId,
+    store.selectedSubcomponent?.topicId,
     store.selectedInputSourceId,
     store.selectedOutputId,
+    store.activeGlossaryTermId,
   ],
   async () => {
     await nextTick()
@@ -128,8 +174,11 @@ watch(
         class="mx-auto w-full px-6 pb-16 pt-8 sm:px-10"
         :class="props.centered ? 'max-w-3xl sm:pt-16' : 'max-w-[720px]'"
       >
+        <!-- ============ GLOSSARY PAGE / INDEX ============ -->
+        <GlossaryPageView v-if="store.activeGlossaryTermId" />
+
         <!-- ============ OUTPUT INSPECTOR ============ -->
-        <template v-if="outputSpec">
+        <template v-else-if="outputSpec">
           <button
             type="button"
             class="mb-6 inline-flex items-center gap-1.5 rounded-full border border-n-border px-2.5 py-1 text-[12px] text-n-muted transition-colors hover:bg-n-hover hover:text-n-text"
@@ -185,9 +234,30 @@ watch(
             </div>
           </dl>
 
-          <p class="mt-6 text-[16px] leading-[1.7] text-n-text">{{ outputSpec.description }}</p>
+          <p class="mt-6 text-[16px] leading-[1.7] text-n-text">
+            <GlossaryText :text="outputSpec.description" />
+          </p>
 
           <CifOutputExamples v-if="outputSpec.id === 'cif-structure'" />
+          <ConfidenceMetricsGuide v-else-if="outputSpec.id === 'confidence-scores'" />
+
+          <template v-if="outputSpec.references?.length">
+            <h3 class="mt-8 text-[14px] font-semibold text-n-muted">Further reading</h3>
+            <ul class="mt-1.5 space-y-1">
+              <li v-for="refItem in outputSpec.references" :key="refItem.url">
+                <a
+                  :href="refItem.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1.5 text-[13.5px] text-n-text underline decoration-n-border underline-offset-3 hover:decoration-n-muted"
+                >
+                  <span class="i-lucide-book-open h-3.5 w-3.5 shrink-0 text-n-muted"></span>
+                  <span>{{ refItem.label }}</span>
+                  <span class="i-lucide-arrow-up-right h-3.5 w-3.5 shrink-0 text-n-muted"></span>
+                </a>
+              </li>
+            </ul>
+          </template>
         </template>
 
         <!-- ============ INPUT SOURCE INSPECTOR ============ -->
@@ -248,9 +318,194 @@ watch(
             </div>
           </dl>
 
-          <p class="mt-6 text-[16px] leading-[1.7] text-n-text">{{ inputSource.description }}</p>
+          <p class="mt-6 text-[16px] leading-[1.7] text-n-text">
+            <GlossaryText :text="inputSource.description" />
+          </p>
 
           <InputSourceExamples :mode="inputSource.id" />
+
+          <template v-if="inputSource.references?.length">
+            <h3 class="mt-8 text-[14px] font-semibold text-n-muted">Further reading</h3>
+            <ul class="mt-1.5 space-y-1">
+              <li v-for="refItem in inputSource.references" :key="refItem.url">
+                <a
+                  :href="refItem.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1.5 text-[13.5px] text-n-text underline decoration-n-border underline-offset-3 hover:decoration-n-muted"
+                >
+                  <span class="i-lucide-book-open h-3.5 w-3.5 shrink-0 text-n-muted"></span>
+                  <span>{{ refItem.label }}</span>
+                  <span class="i-lucide-arrow-up-right h-3.5 w-3.5 shrink-0 text-n-muted"></span>
+                </a>
+              </li>
+            </ul>
+          </template>
+        </template>
+
+        <!-- ============ SUBCOMPONENT INSPECTOR ============ -->
+        <template v-else-if="subcomponent">
+          <!-- Breadcrumb bar -->
+          <div class="mb-6 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-full border border-n-border px-2.5 py-1 text-[12px] text-n-muted transition-colors hover:bg-n-hover hover:text-n-text"
+              @click="store.selectSubcomponent(null)"
+            >
+              <span class="i-lucide-arrow-left h-3.5 w-3.5"></span>
+              <span>{{ subcomponentParentBlock?.shortLabel ?? 'Parent block' }}</span>
+            </button>
+            <button
+              v-if="step"
+              type="button"
+              class="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[12px] text-n-faint transition-colors hover:bg-n-hover hover:text-n-text"
+              @click="store.selectBlock(null)"
+            >
+              <span>· Chapter</span>
+              <span class="max-w-[180px] truncate">{{ step.title }}</span>
+            </button>
+          </div>
+
+          <!-- Topic header -->
+          <div class="mb-3 grid h-[52px] w-[52px] place-items-center rounded-lg bg-n-hover">
+            <span
+              :class="subcomponentTopic?.icon ?? 'i-lucide-cpu'"
+              class="h-7 w-7 text-n-text"
+            ></span>
+          </div>
+          <h1 class="text-[32px] font-bold leading-[1.2] tracking-[-0.01em] text-n-text">
+            {{ subcomponentTopic?.title ?? subcomponent.label }}
+          </h1>
+          <p v-if="subcomponentTopic?.subtitle" class="mt-1.5 text-[15px] text-n-muted">
+            {{ subcomponentTopic.subtitle }}
+          </p>
+
+          <div class="mt-3 flex flex-wrap items-center gap-1.5">
+            <span
+              class="inline-flex items-center gap-1.5 rounded-full border border-n-border bg-[var(--n-callout-neutral)] px-2.5 py-1 text-[12px] text-n-text"
+            >
+              <span
+                class="h-2 w-2 rounded-full"
+                :style="{
+                  backgroundColor:
+                    subcomponent.color ?? subcomponentParentBlock?.color ?? '#337ea9',
+                }"
+              ></span>
+              <span>Inspecting: <strong>{{ subcomponent.label }}</strong></span>
+              <span v-if="subcomponentParentBlock" class="text-n-muted">
+                · in {{ subcomponentParentBlock.label }}
+              </span>
+            </span>
+          </div>
+
+          <!-- Sibling switcher chips -->
+          <div
+            v-if="subcomponentSiblings.length > 1"
+            class="mt-4 flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Related subcomponent implementations"
+          >
+            <button
+              v-for="sib in subcomponentSiblings"
+              :key="sib.codeRefKey"
+              type="button"
+              class="rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors"
+              :class="
+                sib.codeRefKey === subcomponent.codeRefKey
+                  ? 'border-[#337ea9] bg-[#337ea9]/12 text-n-text dark:border-[#5aa6d1] dark:bg-[#5aa6d1]/15'
+                  : 'border-n-border bg-n-bg text-n-muted hover:bg-n-hover hover:text-n-text'
+              "
+              @click="selectSiblingSubcomponent(sib)"
+            >
+              {{ sib.label }}
+            </button>
+          </div>
+
+          <!-- Component-specific source & code viewer -->
+          <dl
+            v-if="subcomponentCodeRef && !subcomponentCodeRef.snippet?.length"
+            class="mt-5 border-y border-n-border py-2 text-[14px]"
+          >
+            <div class="flex min-h-[34px] items-start py-1">
+              <dt class="flex w-[150px] shrink-0 items-center gap-2 pt-[3px] text-n-muted">
+                <span class="i-lucide-code-2 h-3.5 w-3.5"></span>Source
+              </dt>
+              <dd class="min-w-0 flex-1 pt-[2px]">
+                <a
+                  :href="subcomponentCodeRef.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :title="subcomponentCodeRef.file"
+                  class="group inline-flex max-w-full items-center gap-1 text-n-text underline decoration-n-border underline-offset-3 hover:decoration-n-muted"
+                >
+                  <span class="i-mdi-github h-3.5 w-3.5 shrink-0 text-n-muted"></span>
+                  <span class="n-mono truncate text-[12.5px]">{{
+                    formatSourcePath(subcomponentCodeRef.file)
+                  }}</span>
+                  <span class="i-lucide-arrow-up-right h-3.5 w-3.5 shrink-0 text-n-muted"></span>
+                </a>
+                <p v-if="subcomponentCodeRef.symbol" class="mt-0.5 text-[12px] text-n-muted">
+                  <code class="n-code">{{ subcomponentCodeRef.symbol }}</code>
+                </p>
+              </dd>
+            </div>
+          </dl>
+
+          <CodeSnippetViewer
+            v-if="subcomponentCodeRef?.snippet?.length"
+            class="!mt-5"
+            :code-ref="subcomponentCodeRef"
+          />
+
+          <!-- Shared conceptual explanation -->
+          <div
+            v-if="subcomponentTopic?.callout"
+            class="n-callout mt-6"
+            :data-tone="subcomponentTopic.callout.tone"
+          >
+            <span
+              :class="[
+                subcomponentTopic.callout.icon,
+                calloutToneClass[subcomponentTopic.callout.tone],
+              ]"
+              class="mt-[2px] h-5 w-5 shrink-0"
+            ></span>
+            <p class="text-[15px] leading-[1.6] text-n-text">
+              <GlossaryText :text="subcomponentTopic.callout.text" />
+            </p>
+          </div>
+
+          <p v-if="subcomponentTopic?.summary" class="mt-5 text-[16px] leading-[1.7] text-n-text">
+            <GlossaryText :text="subcomponentTopic.summary" />
+          </p>
+
+          <div
+            v-if="subcomponentTopic?.formula"
+            class="mt-5 overflow-x-auto rounded-md border border-n-border bg-[var(--n-callout-neutral)] px-5 py-4"
+          >
+            <p class="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-n-faint">
+              Equation
+            </p>
+            <code class="n-mono block whitespace-pre-wrap break-words text-[13.5px] text-n-text">{{
+              subcomponentTopic.formula
+            }}</code>
+          </div>
+
+          <SubcomponentVisual
+            v-if="subcomponentTopic?.visual"
+            :visual="subcomponentTopic.visual"
+            :active-code-ref-key="subcomponent.codeRefKey"
+          />
+
+          <div v-if="subcomponentTopic?.details.length" class="mt-6">
+            <NotionToggle
+              v-for="(detail, i) in subcomponentTopic.details"
+              :key="`${subcomponentTopic.id}-${i}`"
+              :title="detail.title"
+            >
+              <GlossaryText :text="detail.body" />
+            </NotionToggle>
+          </div>
         </template>
 
         <!-- ============ BLOCK INSPECTOR ============ -->
@@ -290,40 +545,71 @@ watch(
                 <span class="i-lucide-cpu h-4 w-4 text-n-muted"></span>
                 <span class="text-[13px] font-medium text-n-text">3D View mode</span>
               </div>
-              <div
-                class="flex items-center rounded-md bg-n-hover p-0.5"
-                role="radiogroup"
-                aria-label="Block 3D view mode"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  :aria-checked="!store.isBlockExpanded(block.id)"
-                  class="flex h-6 items-center gap-1.5 rounded px-2 text-[12px] transition-colors"
-                  :class="
-                    !store.isBlockExpanded(block.id)
-                      ? 'bg-n-bg text-n-text shadow-[0_1px_2px_rgba(15,15,15,0.1),0_0_0_1px_var(--n-border)]'
-                      : 'text-n-muted hover:text-n-text'
-                  "
-                  @click="store.setBlockExpanded(block.id, false)"
+              <div class="flex flex-wrap items-center gap-1.5">
+                <div
+                  class="flex items-center rounded-md bg-n-hover p-0.5"
+                  role="radiogroup"
+                  aria-label="Block 3D view mode"
                 >
-                  <span class="i-lucide-layers h-3.5 w-3.5"></span>
-                  Simplified
-                </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    :aria-checked="!store.isBlockExpanded(block.id)"
+                    class="flex h-6 items-center gap-1.5 rounded px-2 text-[12px] transition-colors"
+                    :class="
+                      !store.isBlockExpanded(block.id)
+                        ? 'bg-n-bg text-n-text shadow-[0_1px_2px_rgba(15,15,15,0.1),0_0_0_1px_var(--n-border)]'
+                        : 'text-n-muted hover:text-n-text'
+                    "
+                    @click="store.setBlockExpanded(block.id, false)"
+                  >
+                    <span class="i-lucide-layers h-3.5 w-3.5"></span>
+                    Simplified
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    :aria-checked="store.isBlockExpanded(block.id)"
+                    class="flex h-6 items-center gap-1.5 rounded px-2 text-[12px] transition-colors"
+                    :class="
+                      store.isBlockExpanded(block.id)
+                        ? 'bg-n-bg text-n-text shadow-[0_1px_2px_rgba(15,15,15,0.1),0_0_0_1px_var(--n-border)]'
+                        : 'text-n-muted hover:text-n-text'
+                    "
+                    @click="store.setBlockExpanded(block.id, true)"
+                  >
+                    <span class="i-lucide-cpu h-3.5 w-3.5"></span>
+                    Detailed Internals
+                  </button>
+                </div>
+
                 <button
+                  v-if="store.isBlockExpanded(block.id) && (block.stackCount ?? 1) > 1"
                   type="button"
-                  role="radio"
-                  :aria-checked="store.isBlockExpanded(block.id)"
-                  class="flex h-6 items-center gap-1.5 rounded px-2 text-[12px] transition-colors"
+                  :aria-pressed="store.isBlockStackMulti(block.id)"
+                  class="inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors"
                   :class="
-                    store.isBlockExpanded(block.id)
-                      ? 'bg-n-bg text-n-text shadow-[0_1px_2px_rgba(15,15,15,0.1),0_0_0_1px_var(--n-border)]'
-                      : 'text-n-muted hover:text-n-text'
+                    store.isBlockStackMulti(block.id)
+                      ? 'border-[#337ea9]/40 bg-[#337ea9]/12 text-[#23648a] dark:border-[#5aa6d1]/45 dark:bg-[#5aa6d1]/15 dark:text-[#7dc1e6]'
+                      : 'border-n-border bg-n-bg text-n-muted hover:bg-n-hover hover:text-n-text'
                   "
-                  @click="store.setBlockExpanded(block.id, true)"
+                  :title="
+                    store.isBlockStackMulti(block.id)
+                      ? `Collapse ${block.stackCount} stacked copies`
+                      : `Fan out all ${block.stackCount} stacked copies in 3D`
+                  "
+                  @click="store.toggleBlockStackMulti(block.id)"
                 >
-                  <span class="i-lucide-cpu h-3.5 w-3.5"></span>
-                  Detailed Internals
+                  <span
+                    :class="
+                      store.isBlockStackMulti(block.id) ? 'i-lucide-minimize-2' : 'i-lucide-copy'
+                    "
+                    class="h-3.5 w-3.5"
+                  ></span>
+                  <span>
+                    {{ store.isBlockStackMulti(block.id) ? 'Collapse' : 'Extend' }}
+                    {{ block.stackCount }}×
+                  </span>
                 </button>
               </div>
             </div>
@@ -381,7 +667,10 @@ watch(
               </dt>
               <dd class="n-mono pt-[3px] text-[13px] text-n-text">{{ value }}</dd>
             </div>
-            <div v-if="block.codeRef" class="flex min-h-[34px] items-start py-1">
+            <div
+              v-if="block.codeRef && !block.codeRef.snippet?.length"
+              class="flex min-h-[34px] items-start py-1"
+            >
               <dt class="flex w-[150px] shrink-0 items-center gap-2 pt-[3px] text-n-muted">
                 <span class="i-lucide-code-2 h-3.5 w-3.5"></span>Source
               </dt>
@@ -405,9 +694,15 @@ watch(
             </div>
           </dl>
 
-          <CodeSnippetViewer v-if="block.codeRef?.snippet?.length" :code-ref="block.codeRef" />
+          <CodeSnippetViewer
+            v-if="block.codeRef?.snippet?.length"
+            class="!mt-4"
+            :code-ref="block.codeRef"
+          />
 
-          <p class="mt-6 text-[16px] leading-[1.7] text-n-text">{{ block.description }}</p>
+          <p class="mt-6 text-[16px] leading-[1.7] text-n-text">
+            <GlossaryText :text="block.description" />
+          </p>
 
           <div
             v-if="block.formula"
@@ -551,10 +846,14 @@ watch(
               :class="[step.callout.icon, calloutToneClass[step.callout.tone]]"
               class="mt-[2px] h-5 w-5 shrink-0"
             ></span>
-            <p class="text-[15px] leading-[1.6] text-n-text">{{ step.callout.text }}</p>
+            <p class="text-[15px] leading-[1.6] text-n-text">
+              <GlossaryText :text="step.callout.text" />
+            </p>
           </div>
 
-          <p class="mt-5 text-[16px] leading-[1.7] text-n-text">{{ step.summary }}</p>
+          <p class="mt-5 text-[16px] leading-[1.7] text-n-text">
+            <GlossaryText :text="step.summary" />
+          </p>
 
           <div
             v-if="step.formula"
@@ -574,7 +873,7 @@ watch(
               :key="`${step.id}-${i}`"
               :title="detail.title"
             >
-              {{ detail.body }}
+              <GlossaryText :text="detail.body" />
             </NotionToggle>
           </div>
 
@@ -639,7 +938,14 @@ watch(
 
     <!-- Sticky chapter footer -->
     <footer
-      v-if="step && !block"
+      v-if="
+        step &&
+        !block &&
+        !subcomponent &&
+        !inputSource &&
+        !outputSpec &&
+        !store.activeGlossaryTermId
+      "
       class="shrink-0 border-t border-n-border bg-n-bg/95 px-4 py-3 backdrop-blur sm:px-6"
     >
       <div

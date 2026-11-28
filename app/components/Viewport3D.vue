@@ -20,7 +20,7 @@ function syncStepCameraAndFocus() {
   const step = store.activeStep
   if (!step) return
   engine.setFocus(step.focusBlockIds, step.highlightEdgeIds)
-  engine.flyToCamera(step.camera.position, step.camera.target)
+  engine.focusStep(step)
 }
 
 function handlePointerMove(e: PointerEvent) {
@@ -49,8 +49,13 @@ onMounted(() => {
       onHoverInputSource: inputSourceId => store.hoverInputSource(inputSourceId),
       onSelectOutput: outputId => store.selectOutput(outputId),
       onHoverOutput: outputId => store.hoverOutput(outputId),
+      onSelectSubcomponent: meta => store.selectSubcomponent(meta),
+      onHoverSubcomponent: meta => store.hoverSubcomponent(meta),
       onDoubleClickBlock: blockId => {
         if (blockId) store.toggleBlockExpanded(blockId)
+      },
+      onToggleStackMulti: (blockId, multi) => {
+        store.setBlockStackMulti(blockId, multi)
       },
       onOverviewPauseChange: remaining => {
         pauseRemaining.value = remaining
@@ -64,10 +69,14 @@ onMounted(() => {
 
   engine.setTheme(store.theme)
   engine.setModel(store.activeModel)
+  engine.setCifText(store.cifText)
+  engine.setTemplateCifText(store.templateCifText)
   engine.setFlowPlaying(store.isFlowPlaying)
   engine.setRecycleCycle(store.recycleCycle)
   engine.setSelectedBlock(store.selectedBlockId)
+  engine.setSelectedSubcomponent(store.selectedSubcomponent)
   engine.setExpandedBlocks(store.expandedBlockIds)
+  engine.setExpandedStackBlocks(store.expandedStackBlockIds)
   engine.setDocsOpen(store.viewMode !== 'canvas')
   syncStepCameraAndFocus()
 
@@ -121,7 +130,7 @@ watch(
     if (id) {
       engine?.focusBlock(id)
     } else if (!store.selectedInputSourceId && !store.selectedOutputId && store.activeStep) {
-      engine?.flyToCamera(store.activeStep.camera.position, store.activeStep.camera.target)
+      engine?.focusStep(store.activeStep)
     }
   }
 )
@@ -133,7 +142,7 @@ watch(
     if (src) {
       engine?.focusBlock(src.targetBlockId)
     } else if (!store.selectedBlockId && !store.selectedOutputId && store.activeStep) {
-      engine?.flyToCamera(store.activeStep.camera.position, store.activeStep.camera.target)
+      engine?.focusStep(store.activeStep)
     }
   }
 )
@@ -145,8 +154,15 @@ watch(
     if (out) {
       engine?.focusOutput(out.id)
     } else if (!store.selectedBlockId && !store.selectedInputSourceId && store.activeStep) {
-      engine?.flyToCamera(store.activeStep.camera.position, store.activeStep.camera.target)
+      engine?.focusStep(store.activeStep)
     }
+  }
+)
+
+watch(
+  () => store.expandedStackBlockIds,
+  ids => {
+    engine?.setExpandedStackBlocks(ids)
   }
 )
 
@@ -154,6 +170,13 @@ watch(
   () => store.cifText,
   cifText => {
     engine?.setCifText(cifText)
+  }
+)
+
+watch(
+  () => store.templateCifText,
+  cifText => {
+    engine?.setTemplateCifText(cifText)
   }
 )
 
@@ -175,6 +198,20 @@ watch(
   () => store.hoveredOutputId,
   id => {
     engine?.setHoveredOutput(id)
+  }
+)
+
+watch(
+  () => store.selectedSubcomponent,
+  meta => {
+    engine?.setSelectedSubcomponent(meta)
+  }
+)
+
+watch(
+  () => store.hoveredSubcomponent,
+  meta => {
+    engine?.setHoveredSubcomponent(meta)
   }
 )
 

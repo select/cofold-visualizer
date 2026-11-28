@@ -33,6 +33,20 @@ export const INPUT_SOURCES: Record<InputSourceId, InputSourceSpec> = {
     formatBadge: 'SMILES / CCD',
     description:
       'Small-molecule ligands are parsed from SMILES strings (or CCD codes) into heavy-atom graphs, embedded with RDKit 3D reference coordinates (ref_pos), element types (ref_element), formal charges, and covalent bonds.',
+    references: [
+      {
+        label: 'RDKit — Open-Source Cheminformatics Documentation',
+        url: 'https://www.rdkit.org/docs/',
+      },
+      {
+        label: 'wwPDB — Chemical Component Dictionary (CCD)',
+        url: 'https://www.wwpdb.org/data/ccd',
+      },
+      {
+        label: 'Weininger (1988) — SMILES, a chemical language and information system',
+        url: 'https://doi.org/10.1021/ci00057a005',
+      },
+    ],
   },
   'msa-a3m': {
     id: 'msa-a3m',
@@ -44,6 +58,50 @@ export const INPUT_SOURCES: Record<InputSourceId, InputSourceSpec> = {
     formatBadge: '.a3m',
     description:
       'A3M files store evolutionary homologs compactly: uppercase letters align to query columns (N_token), lowercase letters represent insertions (collapsed into deletion counts), and dashes (-) represent gaps.',
+    references: [
+      {
+        label: 'ColabFold — Making protein folding accessible to all (GitHub)',
+        url: 'https://github.com/sokrypton/colabfold',
+      },
+      {
+        label: 'Mirdita et al. (2022) — ColabFold: making protein folding accessible to all',
+        url: 'https://www.nature.com/articles/s41592-022-01488-1',
+      },
+      {
+        label: 'MMseqs2 — Ultra fast and sensitive sequence search (GitHub)',
+        url: 'https://github.com/soedinglab/MMseqs2',
+      },
+      {
+        label: 'OpenFold3 — Precomputed MSA Generation Guide',
+        url: 'https://github.com/aqlaboratory/openfold-3/blob/main/docs/source/precomputed_msa_generation_how_to.md',
+      },
+    ],
+  },
+  'template-cif': {
+    id: 'template-cif',
+    label: 'Template Structures (.cif)',
+    shortLabel: 'Templates (.cif)',
+    subtitle:
+      'Homologous 3D structures (.cif) + optional alignments → distograms & local-frame vectors',
+    targetBlockId: 'template-embedder',
+    color: '#14b8a6',
+    formatBadge: '.cif / .m8',
+    description:
+      "OpenFold3's data pipeline parses external template .cif structures (in either CIF Direct mode or Alignment-based mode with .sto/.a3m/.m8 alignments), extracts pseudo-β distograms and backbone N, Cα, C local-frame unit vectors, and passes those tensors into TemplateEmbedderAllAtom.",
+    references: [
+      {
+        label: 'OpenFold3 — Running Inference with Templates (How-To Guide)',
+        url: 'https://github.com/aqlaboratory/openfold-3/blob/main/docs/source/template_how_to.md',
+      },
+      {
+        label: 'ColabFold — Fast MSA & Template Search (GitHub)',
+        url: 'https://github.com/sokrypton/colabfold',
+      },
+      {
+        label: 'wwPDB — PDBx/mmCIF Dictionary & Resources',
+        url: 'https://mmcif.wwpdb.org/',
+      },
+    ],
   },
 }
 

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import CifOutputExamples from '~/components/notion/CifOutputExamples.vue'
+import GlossaryText from '~/components/notion/GlossaryText.vue'
 import SmilesViewer from '~/components/notion/SmilesViewer.vue'
 import {
   A3M_EXAMPLE_ENTRIES,
@@ -18,6 +20,7 @@ const showDnaTranslation = computed(
 )
 const showSmiles = computed(() => props.mode === 'small-molecule')
 const showA3m = computed(() => props.mode === 'msa-a3m')
+const showTemplateCif = computed(() => props.mode === 'template-cif')
 
 // DNA -> AA interactive codon selection
 const selectedCodonIndex = ref<number>(1)
@@ -348,5 +351,96 @@ function tokenizeA3mSeq(seq: string): A3mToken[] {
         </p>
       </div>
     </section>
+
+    <!-- ============ TEMPLATE STRUCTURES (.CIF / .M8) ============ -->
+    <template v-if="showTemplateCif">
+      <CifOutputExamples target="template" class="!mt-0" />
+
+      <section
+        class="overflow-hidden rounded-lg border border-n-border bg-[var(--n-callout-neutral)]"
+      >
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-n-border px-4 py-2.5"
+        >
+          <div class="flex items-center gap-2">
+            <span class="i-lucide-layers h-4 w-4 text-[#14b8a6]"></span>
+            <h3 class="text-[13.5px] font-semibold text-n-text">
+              Template Structures (<code class="n-code">.cif</code>)
+            </h3>
+          </div>
+          <span class="n-pill n-mono !text-[11px]">.cif / .m8</span>
+        </div>
+
+        <div class="space-y-3 p-4">
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-medium uppercase tracking-wide text-n-faint">
+              Two OpenFold3 Template Modes
+            </div>
+            <ol class="space-y-1.5 text-[12.5px] leading-[1.55] text-n-muted">
+              <li>
+                <strong class="text-n-text">1. CIF Direct (simplified):</strong>
+                <GlossaryText
+                  text=" Provide only template mmCIF (.cif) files — OpenFold3 auto-aligns chains to the query sequence."
+                />
+              </li>
+              <li>
+                <strong class="text-n-text">2. Alignment-Based (traditional):</strong>
+                <GlossaryText
+                  text=" Provide query-to-template alignments (.sto, A3M .a3m, or ColabFold .m8) plus .cif / .cif.gz structures."
+                />
+              </li>
+            </ol>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-medium uppercase tracking-wide text-n-faint">
+              Tensors Extracted Before <code class="n-code">TemplateEmbedderAllAtom</code>
+            </div>
+            <ul class="space-y-1 text-[12.5px] leading-[1.55] text-n-muted">
+              <li>
+                <GlossaryText text="Pseudo-β Distogram" />
+                (<code class="n-code">dgram_from_positions</code>)
+              </li>
+              <li>
+                Backbone <code class="n-code">N, Cα, C</code> local-frame unit vectors (<code
+                  class="n-code"
+                  >unit_vector_from_frame_atom_coords</code
+                >)
+              </li>
+              <li>
+                Template residue types (<code class="n-code">template_restype</code>) &amp; validity
+                masks
+              </li>
+            </ul>
+          </div>
+
+          <div class="overflow-x-auto rounded-md border border-n-border bg-n-bg p-3">
+            <pre
+              class="n-mono text-[11.5px] leading-[1.5] text-n-muted"
+            ><span class="text-[#14b8a6]"># template.cif (_atom_site)</span>
+ATOM 1 N  N  . MET A 1 1 ? 11.420 24.810 8.150 1.00 42.10 ? 1 MET A N  1
+ATOM 2 C  CA . MET A 1 1 ? 12.180 23.620 8.540 1.00 42.10 ? 1 MET A CA 1
+ATOM 3 C  C  . MET A 1 1 ? 13.650 23.940 8.790 1.00 42.10 ? 1 MET A C  1
+
+<span class="text-[#14b8a6]"># alignment.m8 (ColabFold hit)</span>
+query  7BEA_A  0.842  148  21  0  1  148  3  150  1.2e-78  284</pre>
+          </div>
+
+          <p class="text-[12.5px] leading-[1.55] text-n-muted">
+            See OpenFold3's official
+            <a
+              href="https://github.com/aqlaboratory/openfold-3/blob/main/docs/source/template_how_to.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 font-medium text-n-text underline decoration-n-border underline-offset-3 hover:decoration-n-muted"
+            >
+              Template How-To Guide
+              <span class="i-lucide-arrow-up-right h-3 w-3 text-n-muted"></span>
+            </a>
+            for JSON query schema examples and multi-chain template rules.
+          </p>
+        </div>
+      </section>
+    </template>
   </div>
 </template>

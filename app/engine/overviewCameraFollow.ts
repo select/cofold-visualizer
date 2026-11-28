@@ -56,13 +56,20 @@ export function computeStagePlateGlow(
   plateIndex: number,
   phase: number,
   width: number,
-  activeWaveT: number
+  activeWaveT: number,
+  recyclePhase?: number | null
 ): number {
   let sGlow = computeWaveGlow(activeWaveT, phase, width)
-  if (plateIndex === 2) {
-    sGlow = Math.max(sGlow, computeCycleGlow(activeWaveT, 0.24, 0.032))
-  } else if (plateIndex === 3) {
-    sGlow = Math.max(sGlow, computeCycleGlow(activeWaveT, 0.52, 0.032))
+  const effectiveRecyclePhase =
+    recyclePhase !== undefined
+      ? recyclePhase
+      : plateIndex === 2
+        ? 0.24
+        : plateIndex === 3
+          ? 0.52
+          : null
+  if (effectiveRecyclePhase !== null) {
+    sGlow = Math.max(sGlow, computeCycleGlow(activeWaveT, effectiveRecyclePhase, 0.032))
   }
   return sGlow
 }
