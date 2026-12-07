@@ -2811,6 +2811,18 @@ export const openfold3Model: FoldingModelSpec = {
       label: 's_trunk',
     },
     {
+      id: 'e-pf-single-to-atom-enc',
+      from: 'pairformer-single',
+      to: 'atom-attn-encoder-diff',
+      kind: 'conditioning',
+      label: 's_trunk',
+      controlPoints: [
+        [14.5, 0.0, -0.4],
+        [17.5, -2.15, 0.8],
+        [22.0, -2.3, 1.8],
+      ],
+    },
+    {
       id: 'e-pf-pair-to-diff-cond',
       from: 'pairformer-pair',
       to: 'diffusion-conditioning',
@@ -4221,6 +4233,7 @@ export const openfold3Model: FoldingModelSpec = {
         'denoised-coords',
       ],
       highlightEdgeIds: [
+        'e-pf-single-to-atom-enc',
         'e-diff-cond-to-atom-enc',
         'e-diff-cond-to-dit',
         'e-atom-enc-to-dit',

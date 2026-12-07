@@ -64,6 +64,7 @@ export function computeEdgePortOffsets(
       const sz = source?.position[2] ?? 0
       if (edge.id === 'e-recycle-arc-single') return [Infinity, sx, sz]
       if (edge.id === 'e-pf-pair-to-aux') return [-Infinity, sx, sz]
+      if (edge.id === 'e-pf-single-to-atom-enc') return [-Infinity, sx, sz]
       return [sy, sx, sz]
     }
 

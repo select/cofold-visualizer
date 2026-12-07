@@ -203,6 +203,9 @@ export class SceneEngine {
   private recycleBadgeText = ''
   private recycleBadgeWantsVisible = false
   private externalLabelSprites: THREE.Sprite[] = []
+  private labelDeoverlapAlpha = new WeakMap<THREE.Sprite, number>()
+  private labelDeoverlapShown = new WeakMap<THREE.Sprite, boolean>()
+  private blockCompactMode = new Map<string, boolean>()
   private overviewWaveTime = 0
   private overviewPauseRemaining = 0
   private readonly overviewPauseDuration = 3.0
@@ -1821,10 +1824,14 @@ export class SceneEngine {
     return bounds
   }
 
+  private currentEdgePortOffsets = new Map<string, { startDy: number; endDy: number }>()
+
   private computeEdgePortOffsets(
     edges: DataFlowEdge[]
   ): Map<string, { startDy: number; endDy: number }> {
-    return computeEdgePortOffsets(edges, this.getEdgeRoutingBlockBounds())
+    const offsets = computeEdgePortOffsets(edges, this.getEdgeRoutingBlockBounds())
+    this.currentEdgePortOffsets = offsets
+    return offsets
   }
 
   private getSingleRecycleSegments(
@@ -1884,7 +1891,13 @@ export class SceneEngine {
       beziers = this.getSingleRecycleSegments(fromBlock, toBlock, startDy, endDy)
     } else {
       const singleFrom = this.blockVisuals.get('pairformer-single') ?? fromBlock
-      const singleSegs = this.getSingleRecycleSegments(singleFrom, toBlock, 0.325, 0.8)
+      const singlePorts = this.currentEdgePortOffsets.get('e-recycle-arc-single')
+      const singleSegs = this.getSingleRecycleSegments(
+        singleFrom,
+        toBlock,
+        singlePorts?.startDy ?? 0.325,
+        singlePorts?.endDy ?? 0.8
+      )
       const mergeSeg = singleSegs[0]!
       const mergeU = 0.46
       const mergePt = mergeSeg.getPoint(mergeU)
@@ -2725,15 +2738,20 @@ export class SceneEngine {
       visual.docFrameLine.visible = isDocTarget && !isExpanded
 
       const hideTitleForHudPill = isSelected && Boolean(visual.spec.detailedSpec)
+      const baseLabelOpacity = isActiveLabel ? 1.0 : unfocusedLabelOpacity
       visual.labelSprite.visible = !hideTitleForHudPill
-      visual.labelSprite.material.opacity = isActiveLabel ? 1.0 : unfocusedLabelOpacity
-      visual.labelSprite.renderOrder = isActiveLabel ? 20 : 0
-      visual.labelSprite.material.depthTest = !isActiveLabel
+      visual.labelSprite.userData.baseOpacity = baseLabelOpacity
+      visual.labelSprite.material.opacity = baseLabelOpacity
+      visual.labelSprite.renderOrder = isActiveLabel ? 20 : 10
+      visual.labelSprite.material.depthTest = false
+      visual.labelSprite.frustumCulled = false
 
       visual.compactLabelSprite.visible = false
-      visual.compactLabelSprite.material.opacity = isActiveLabel ? 1.0 : unfocusedLabelOpacity
-      visual.compactLabelSprite.renderOrder = isActiveLabel ? 20 : 0
-      visual.compactLabelSprite.material.depthTest = !isActiveLabel
+      visual.compactLabelSprite.userData.baseOpacity = baseLabelOpacity
+      visual.compactLabelSprite.material.opacity = baseLabelOpacity
+      visual.compactLabelSprite.renderOrder = isActiveLabel ? 20 : 10
+      visual.compactLabelSprite.material.depthTest = false
+      visual.compactLabelSprite.frustumCulled = false
 
       const showAxisTags =
         !isExpanded &&
@@ -3561,10 +3579,12 @@ export class SceneEngine {
         isFocused,
         isExpanded,
         hasDetailedSpec: Boolean(visual.spec.detailedSpec),
+        wasCompact: this.blockCompactMode.get(id),
       })
 
       if (labelState.mode !== 'hidden') {
         const useCompact = labelState.mode === 'compact'
+        this.blockCompactMode.set(id, useCompact)
         visual.labelSprite.visible = !useCompact
         visual.compactLabelSprite.visible = useCompact
 
@@ -3635,7 +3655,7 @@ export class SceneEngine {
     }
 
     this.updateLabelScales(targetDist)
-    this.deoverlapScreenLabels()
+    this.deoverlapScreenLabels(dt)
 
     if (this.recyclePulseBoost > 0) {
       this.recyclePulseBoost = Math.max(0, this.recyclePulseBoost - dt * 1.4)
@@ -3708,10 +3728,11 @@ export class SceneEngine {
     this.renderer.render(this.scene, this.camera)
   }
 
-  private deoverlapScreenLabels() {
+  private deoverlapScreenLabels(dt = 0.016) {
     const width = Math.max(1, this.renderer.domElement.clientWidth)
     const height = Math.max(1, this.renderer.domElement.clientHeight)
     const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) * 0.5)
+    const fadeBlend = 1 - Math.exp(-10 * Math.max(0.001, dt))
 
     const placedRects: ScreenRect[] = []
 
@@ -3738,17 +3759,39 @@ export class SceneEngine {
     }
 
     const tryPlace = (sprite: THREE.Sprite, pad: number, force = false): boolean => {
-      const rect = computeRect(sprite, pad)
-      if (!rect) {
+      const wasShown = this.labelDeoverlapShown.get(sprite) ?? true
+      // Hysteresis: forgive small grazing overlaps when already visible, require extra clearance to reappear
+      const testPad = wasShown ? Math.max(0, pad - 4) : pad + 6
+      const testRect = computeRect(sprite, testPad)
+      if (!testRect) {
+        this.labelDeoverlapShown.set(sprite, false)
+        this.labelDeoverlapAlpha.set(sprite, 0)
         sprite.visible = false
         return false
       }
-      if (!force && placedRects.some(r => rectsOverlap(rect, r))) {
-        sprite.visible = false
-        return false
+
+      const blocked = !force && placedRects.some(r => rectsOverlap(testRect, r))
+      const shouldShow = !blocked
+      this.labelDeoverlapShown.set(sprite, shouldShow)
+
+      const prevAlpha = this.labelDeoverlapAlpha.get(sprite) ?? (shouldShow ? 1 : 0)
+      const nextAlpha = THREE.MathUtils.lerp(prevAlpha, shouldShow ? 1 : 0, fadeBlend)
+      this.labelDeoverlapAlpha.set(sprite, nextAlpha)
+
+      if (shouldShow) {
+        const placeRect = computeRect(sprite, pad)
+        if (placeRect) placedRects.push(placeRect)
       }
-      placedRects.push(rect)
-      return true
+
+      const baseOpacity = (sprite.userData.baseOpacity as number | undefined) ?? 1.0
+      if (nextAlpha < 0.02) {
+        sprite.visible = false
+        sprite.material.opacity = 0
+      } else {
+        sprite.visible = true
+        sprite.material.opacity = baseOpacity * nextAlpha
+      }
+      return shouldShow
     }
 
     const hasFocus = this.focusBlockIds.size > 0
@@ -3760,7 +3803,7 @@ export class SceneEngine {
       const activeSprite = visual.compactLabelSprite.visible
         ? visual.compactLabelSprite
         : visual.labelSprite
-      if (!activeSprite.visible || activeSprite.material.opacity < 0.25) continue
+      if (!activeSprite.visible) continue
       if (id === this.selectedBlockId || id === this.hoveredBlockId) {
         activeBlocks.push(activeSprite)
       } else if (hasFocus && this.focusBlockIds.has(id)) {

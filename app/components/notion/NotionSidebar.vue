@@ -319,6 +319,16 @@ function openGlossaryIndex() {
         <span class="truncate">Inspired by llm-viz</span>
         <span class="i-lucide-arrow-up-right ml-auto h-3.5 w-3.5 text-n-faint"></span>
       </a>
+      <a
+        href="https://www.apheris.com/apherisfold"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="n-row text-[13px]"
+      >
+        <span class="i-lucide-globe h-4 w-4"></span>
+        <span class="truncate">Apheris</span>
+        <span class="i-lucide-arrow-up-right ml-auto h-3.5 w-3.5 text-n-faint"></span>
+      </a>
     </div>
   </aside>
 </template>

@@ -357,7 +357,8 @@ describe('edgeRouting', () => {
             e.kind !== 'pair-bias' &&
             e.id !== 'e-recycle-arc-single' &&
             e.id !== 'e-recycle-arc-pair' &&
-            e.id !== 'e-pf-pair-to-aux'
+            e.id !== 'e-pf-pair-to-aux' &&
+            e.id !== 'e-pf-single-to-atom-enc'
         )
         for (let i = 0; i < incoming.length; i++) {
           for (let j = i + 1; j < incoming.length; j++) {

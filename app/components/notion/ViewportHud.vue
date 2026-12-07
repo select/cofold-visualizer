@@ -199,7 +199,7 @@ const tooltipStyle = computed(() => {
 
     <!-- Bottom control dock -->
     <div class="absolute inset-x-0 bottom-3 flex justify-center px-3">
-      <div class="n-surface-float pointer-events-auto w-fit max-w-full overflow-hidden">
+      <div class="n-surface-float pointer-events-auto relative w-fit max-w-full overflow-hidden">
         <div class="flex items-center gap-0.5 px-1.5 py-1.5">
           <button
             type="button"
@@ -254,6 +254,12 @@ const tooltipStyle = computed(() => {
             <span class="i-lucide-scan h-4 w-4"></span>
           </button>
         </div>
+        <div
+          v-if="store.overviewPauseProgress > 0"
+          class="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-n-accent/60"
+          :style="{ width: `${Math.round(store.overviewPauseProgress * 1000) / 10}%` }"
+          aria-hidden="true"
+        ></div>
       </div>
     </div>
   </div>

@@ -40,6 +40,7 @@ export const useVisualizerStore = defineStore('visualizer', {
     hoverPointer: null as { x: number; y: number } | null,
     theme: 'light' as VisualizerTheme,
     isFlowPlaying: true,
+    overviewPauseProgress: 0,
     recycleCycle: 4,
     cameraResetNonce: 0,
     viewMode: 'split' as VisualizerViewMode,
@@ -352,6 +353,10 @@ export const useVisualizerStore = defineStore('visualizer', {
 
     toggleFlow() {
       this.isFlowPlaying = !this.isFlowPlaying
+    },
+
+    setOverviewPauseProgress(progress: number) {
+      this.overviewPauseProgress = Math.max(0, Math.min(1, progress))
     },
 
     setRecycleCycle(cycle: number) {

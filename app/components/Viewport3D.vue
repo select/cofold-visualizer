@@ -1,16 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { SceneEngine } from '~/engine/SceneEngine'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 
 const store = useVisualizerStore()
 const containerRef = ref<HTMLElement | null>(null)
 const webglError = ref<string | null>(null)
-const pauseRemaining = ref(0)
-
-const pauseCountdown = computed(() =>
-  pauseRemaining.value > 0 ? Math.min(3, Math.max(1, Math.ceil(pauseRemaining.value))) : 0
-)
 
 let engine: SceneEngine | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -57,8 +52,8 @@ onMounted(() => {
       onToggleStackMulti: (blockId, multi) => {
         store.setBlockStackMulti(blockId, multi)
       },
-      onOverviewPauseChange: remaining => {
-        pauseRemaining.value = remaining
+      onOverviewPauseChange: (remaining, total) => {
+        store.setOverviewPauseProgress(total > 0 && remaining > 0 ? remaining / total : 0)
       },
     })
   } catch (err) {
@@ -241,6 +236,7 @@ onBeforeUnmount(() => {
   resizeObserver = null
   engine?.dispose()
   engine = null
+  store.setOverviewPauseProgress(0)
 })
 </script>
 
@@ -251,19 +247,6 @@ onBeforeUnmount(() => {
     @pointerleave="handlePointerLeave"
   >
     <div ref="containerRef" class="h-full w-full"></div>
-
-    <div
-      v-if="pauseCountdown > 0"
-      class="pointer-events-none absolute inset-0 flex items-start justify-center pt-8"
-      aria-hidden="true"
-    >
-      <span
-        :key="pauseCountdown"
-        class="countdown-num n-mono select-none text-8xl font-black tracking-tight tabular-nums text-n-muted"
-      >
-        {{ pauseCountdown }}
-      </span>
-    </div>
 
     <div
       v-if="webglError"
@@ -278,20 +261,3 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
-
-<style scoped>
-@keyframes countdown-pop {
-  0% {
-    opacity: 0;
-    transform: scale(0.12);
-  }
-  100% {
-    opacity: 0.5;
-    transform: scale(1.15);
-  }
-}
-
-.countdown-num {
-  animation: countdown-pop 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-</style>

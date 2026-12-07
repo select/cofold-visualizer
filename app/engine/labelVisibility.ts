@@ -43,6 +43,7 @@ export interface BlockLabelStateParams {
   isFocused: boolean
   isExpanded: boolean
   hasDetailedSpec: boolean
+  wasCompact?: boolean
 }
 
 export interface BlockLabelState {
@@ -60,6 +61,7 @@ export function getBlockLabelState(params: BlockLabelStateParams): BlockLabelSta
     isFocused,
     isExpanded,
     hasDetailedSpec,
+    wasCompact,
   } = params
 
   if (isSelected && hasDetailedSpec) {
@@ -76,7 +78,13 @@ export function getBlockLabelState(params: BlockLabelStateParams): BlockLabelSta
     return { mode: 'hidden', refWidth: 0 }
   }
 
-  const useCompact = isOverviewMode && dist > LABEL_ZOOM.FAR_COMPACT_DIST && !isHovered
+  const compactThreshold =
+    wasCompact === undefined
+      ? LABEL_ZOOM.FAR_COMPACT_DIST
+      : wasCompact
+        ? LABEL_ZOOM.FAR_COMPACT_DIST - 2
+        : LABEL_ZOOM.FAR_COMPACT_DIST + 2
+  const useCompact = isOverviewMode && dist > compactThreshold && !isHovered
   const isActiveLabel = isSelected || isHovered || isFocused
   const refWidth = isActiveLabel
     ? THREE.MathUtils.clamp(dist * 0.115, 1.1, 7.8)
