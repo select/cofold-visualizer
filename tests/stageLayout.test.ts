@@ -83,7 +83,7 @@ function makeSyntheticModel(): FoldingModelSpec {
 describe('stageLayout', () => {
   it('aligns every plate to the shared front-Z baseline and header inset', () => {
     const of3Layout = computeStageLayout({ model: openfold3Model })
-    expect(of3Layout.plates).toHaveLength(8)
+    expect(of3Layout.plates).toHaveLength(9)
 
     for (const plate of of3Layout.plates) {
       expect(plate.zFront).toBeCloseTo(of3Layout.frontZ, 6)

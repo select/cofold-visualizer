@@ -272,12 +272,15 @@ export class SceneEngine {
       }>
       connectorArrow?: {
         startLocalX: number
+        startLocalY?: number
+        endLocalY?: number
         ribbonMesh: THREE.Mesh
         outlineLine: THREE.Line
         ribbonMat: THREE.MeshBasicMaterial
         outlineMat: THREE.LineBasicMaterial
       } | null
       anchorMode: 'external-plate' | 'left-face' | 'top-face'
+      plateId?: string
       localGlyphCenterX?: number
       phase: number
     }
@@ -1113,17 +1116,28 @@ export class SceneEngine {
       const visual = this.blockVisuals.get(blockId)
       if (!visual || !visual.externalInputGroup) continue
       const [activeSx, activeSy] = this.getActiveBlockSize(visual)
+      const targetPlate = ext.plateId
+        ? this.currentLayout.platesById.get(ext.plateId)
+        : extInputPlate
       if (
         ext.anchorMode === 'external-plate' &&
-        extInputPlate &&
+        targetPlate &&
         ext.localGlyphCenterX !== undefined
       ) {
-        const groupShiftX = extInputPlate.cx - visual.group.position.x - ext.localGlyphCenterX
+        const groupShiftX = targetPlate.cx - visual.group.position.x - ext.localGlyphCenterX
         visual.externalInputGroup.position.x = groupShiftX
         visual.externalInputGroup.position.y = 0
         if (ext.connectorArrow) {
-          const start = new THREE.Vector3(ext.connectorArrow.startLocalX, 0, 0)
-          const end = new THREE.Vector3(-activeSx / 2 - 0.12 - groupShiftX, 0, 0)
+          const start = new THREE.Vector3(
+            ext.connectorArrow.startLocalX,
+            ext.connectorArrow.startLocalY ?? 0,
+            0
+          )
+          const end = new THREE.Vector3(
+            -activeSx / 2 - 0.12 - groupShiftX,
+            ext.connectorArrow.endLocalY ?? 0,
+            0
+          )
           const pts = SceneEngine.sampleEaseInOutCubic(start, end, 16)
           const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
           const shaftWidth = 0.36
@@ -1693,7 +1707,7 @@ export class SceneEngine {
       // External ClustalX-style MSA alignment sheet feeding into MSA Embed
       const msaTex = createMsaAlignmentTexture(this.isDark)
       this.disposableTextures.push(msaTex)
-      const sheetGeo = new THREE.BoxGeometry(2.2, 1.35, 0.14)
+      const sheetGeo = new THREE.BoxGeometry(3.4, 1.5, 0.14)
       const sheetEdges = new THREE.EdgesGeometry(sheetGeo)
       const sheetMat = trackMat(
         new THREE.MeshStandardMaterial({
@@ -1718,18 +1732,27 @@ export class SceneEngine {
       sheet.add(new THREE.LineSegments(sheetEdges, wireMat))
       parent.add(sheet)
 
-      trackArrow(
+      const msaArrow = trackArrow(
         this.addSmallArrow(
           parent,
-          new THREE.Vector3(-3.15, 1.45, 0),
-          new THREE.Vector3(-sx / 2 - 0.04, sy * 0.35, 0),
+          new THREE.Vector3(-2.5, 1.45, 0),
+          new THREE.Vector3(-sx / 2 - 0.12, 0.38, 0),
           externalArrowColor
         )
       )
-      addExternalLabel('MSA', '#06b6d4', new THREE.Vector3(-4.3, 3.0, 0))
-      addInputHitBox('msa-a3m', new THREE.Vector3(-4.3, 2.15, 0), [2.5, 2.3, 0.8])
+      if (msaArrow) {
+        connectorArrow = {
+          startLocalX: -2.5,
+          startLocalY: 1.45,
+          endLocalY: 0.38,
+          ...msaArrow,
+        }
+      }
+      localGlyphCenterX = -4.3
+      addExternalLabel('MSA', '#06b6d4', new THREE.Vector3(-4.3, 3.05, 0))
+      addInputHitBox('msa-a3m', new THREE.Vector3(-4.3, 2.15, 0), [3.6, 2.4, 0.8])
     } else if (blockId === 'template-embedder') {
-      // 3D Template CIF complex viewer above Template Embedder
+      // 3D Template CIF complex viewer to the left of Template Embedder
       const frameGeo = new THREE.BoxGeometry(3.4, 3.0, 2.8)
       const frameEdges = new THREE.EdgesGeometry(frameGeo)
       frameGeo.dispose()
@@ -1745,7 +1768,7 @@ export class SceneEngine {
       this.disposableMaterials.push(frameMat)
 
       const holder = new THREE.Group()
-      holder.position.set(0, 3.95, 0)
+      holder.position.set(-4.3, -0.35, 0)
       holder.add(new THREE.LineSegments(frameEdges, frameMat))
 
       const cifComplex = buildCifComplex(this.templateCifText, {
@@ -1764,31 +1787,39 @@ export class SceneEngine {
       this.templateCifHolder = holder
       this.templateCifComplex = cifComplex
 
-      // Crisp downward arrow into the top face of Template Embedder
-      trackArrow(
+      // Left-to-right arrow into the lower left face of Template Embedder
+      const tplArrow = trackArrow(
         this.addSmallArrow(
           parent,
-          new THREE.Vector3(0, 2.42, 0),
-          new THREE.Vector3(0, sy / 2 + 0.08, 0),
+          new THREE.Vector3(-2.5, -0.35, 0),
+          new THREE.Vector3(-sx / 2 - 0.12, -0.55, 0),
           externalArrowColor
         )
       )
-      addExternalLabel('Templates (.cif)', '#14b8a6', new THREE.Vector3(0, 5.95, 0))
-      addInputHitBox('template-cif', new THREE.Vector3(0, 3.95, 0), [3.6, 3.2, 3.0])
+      if (tplArrow) {
+        connectorArrow = {
+          startLocalX: -2.5,
+          startLocalY: -0.35,
+          endLocalY: -0.55,
+          ...tplArrow,
+        }
+      }
+      localGlyphCenterX = -4.3
+      addExternalLabel('Templates (.cif)', '#14b8a6', new THREE.Vector3(-4.3, 1.55, 0))
+      addInputHitBox('template-cif', new THREE.Vector3(-4.3, -0.35, 0), [3.6, 3.2, 3.0])
     }
 
     this.externalInputVisuals.set(blockId, {
       materials: extMaterials,
       arrows: extArrows,
       connectorArrow,
-      anchorMode:
-        blockId === 'input-features' || blockId === 'ref-conformers'
-          ? 'external-plate'
-          : blockId === 'template-embedder'
-            ? 'top-face'
-            : 'left-face',
+      anchorMode: 'external-plate',
+      plateId:
+        blockId === 'msa-embedder' || blockId === 'template-embedder'
+          ? 'msa-template-inputs'
+          : 'external-inputs',
       localGlyphCenterX,
-      phase: blockId === 'msa-embedder' || blockId === 'template-embedder' ? 0.31 : 0.08,
+      phase: blockId === 'msa-embedder' || blockId === 'template-embedder' ? 0.24 : 0.08,
     })
   }
 

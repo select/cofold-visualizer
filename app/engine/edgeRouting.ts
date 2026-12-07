@@ -98,6 +98,16 @@ export function computeEdgePortOffsets(
     assignOffsets(list, blockId, false)
   }
 
+  // Reserve space for external input connector arrows on msa-embedder and template-embedder
+  const sInputToMsa = result.get('e-s-input-to-msa-emb')
+  if (sInputToMsa) {
+    sInputToMsa.endDy = -0.35
+  }
+  const recycleToTemplate = result.get('e-recycle-to-template')
+  if (recycleToTemplate) {
+    recycleToTemplate.endDy = 0.55
+  }
+
   return result
 }
 
