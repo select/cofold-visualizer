@@ -9,11 +9,14 @@ import {
   SMILES_PRESETS,
   type CodonTranslation,
 } from '~/models/inputExamples'
+import { useVisualizerStore } from '~/stores/useVisualizerStore'
 import type { InputSourceId } from '~/types/architecture'
 
 const props = defineProps<{
   mode: InputSourceId
 }>()
+
+const store = useVisualizerStore()
 
 const showDnaTranslation = computed(
   () => props.mode === 'dna-sequence' || props.mode === 'protein-sequence'
@@ -374,13 +377,13 @@ function tokenizeA3mSeq(seq: string): A3mToken[] {
         <div class="space-y-3 p-4">
           <div class="space-y-1.5">
             <div class="text-[11px] font-medium uppercase tracking-wide text-n-faint">
-              Two OpenFold3 Template Modes
+              Template Input Modes
             </div>
             <ol class="space-y-1.5 text-[12.5px] leading-[1.55] text-n-muted">
               <li>
                 <strong class="text-n-text">1. CIF Direct (simplified):</strong>
                 <GlossaryText
-                  text=" Provide only template mmCIF (.cif) files — OpenFold3 auto-aligns chains to the query sequence."
+                  text=" Provide template mmCIF (.cif) files directly — chains are aligned to the query sequence automatically."
                 />
               </li>
               <li>
@@ -394,7 +397,7 @@ function tokenizeA3mSeq(seq: string): A3mToken[] {
 
           <div class="space-y-1.5">
             <div class="text-[11px] font-medium uppercase tracking-wide text-n-faint">
-              Tensors Extracted Before <code class="n-code">TemplateEmbedderAllAtom</code>
+              Tensors Extracted Before <code class="n-code">TemplateEmbedder</code>
             </div>
             <ul class="space-y-1 text-[12.5px] leading-[1.55] text-n-muted">
               <li>
@@ -427,17 +430,17 @@ query  7BEA_A  0.842  148  21  0  1  148  3  150  1.2e-78  284</pre>
           </div>
 
           <p class="text-[12.5px] leading-[1.55] text-n-muted">
-            See OpenFold3's official
+            See {{ store.activeModel.name }}'s
             <a
-              href="https://github.com/aqlaboratory/openfold-3/blob/main/docs/source/template_how_to.md"
+              :href="store.activeModel.repoUrl"
               target="_blank"
               rel="noopener noreferrer"
               class="inline-flex items-center gap-1 font-medium text-n-text underline decoration-n-border underline-offset-3 hover:decoration-n-muted"
             >
-              Template How-To Guide
+              repository documentation
               <span class="i-lucide-arrow-up-right h-3 w-3 text-n-muted"></span>
             </a>
-            for JSON query schema examples and multi-chain template rules.
+            for query schema examples and multi-chain template rules.
           </p>
         </div>
       </section>

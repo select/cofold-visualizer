@@ -7,6 +7,7 @@ import NotionSidebar from '~/components/notion/NotionSidebar.vue'
 import NotionTopbar from '~/components/notion/NotionTopbar.vue'
 import SidePanelHandle from '~/components/notion/SidePanelHandle.vue'
 import ViewportHud from '~/components/notion/ViewportHud.vue'
+import CompareAllView from '~/components/CompareAllView.vue'
 import Viewport3D from '~/components/Viewport3D.vue'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 
@@ -166,83 +167,95 @@ function onSidebarNavigate() {
         class="relative flex min-h-0 flex-1"
         :class="[isNarrow && effectiveMode === 'split' && 'flex-col', dragging && 'select-none']"
       >
-        <!-- 3D viewport -->
-        <div
-          v-show="effectiveMode !== 'docs'"
-          class="relative min-h-0 min-w-0 overflow-hidden bg-n-canvas"
-          :class="isNarrow && effectiveMode === 'split' ? 'h-[48%] shrink-0' : 'flex-1'"
-        >
-          <ClientOnly>
-            <Viewport3D />
-            <template #fallback>
-              <div class="grid h-full w-full place-items-center bg-n-canvas">
-                <div class="flex flex-col items-center gap-3 text-n-muted">
-                  <span class="i-lucide-box h-6 w-6 animate-pulse text-n-faint"></span>
-                  <span class="text-[13px]">Preparing the 3D architecture…</span>
-                </div>
-              </div>
-            </template>
-          </ClientOnly>
-          <ViewportHud />
-        </div>
+        <!-- Compare all models stacked top-to-bottom -->
+        <ClientOnly v-if="effectiveMode === 'compare'">
+          <CompareAllView />
+          <template #fallback>
+            <div class="grid h-full w-full place-items-center bg-n-canvas">
+              <span class="text-[13px] text-n-muted">Loading model comparison…</span>
+            </div>
+          </template>
+        </ClientOnly>
 
-        <!-- Resize handle -->
-        <div
-          v-if="effectiveMode === 'split' && !isNarrow"
-          class="group relative z-20 w-px shrink-0 cursor-col-resize bg-n-border"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize document panel"
-          :aria-valuenow="Math.round(100 - docPercent)"
-          tabindex="0"
-          @pointerdown="startResize"
-          @pointermove="onResize"
-          @pointerup="stopResize"
-          @pointercancel="stopResize"
-          @keydown="onResizeKey"
-          @dblclick="docPercent = 38"
-        >
+        <template v-else>
+          <!-- 3D viewport -->
           <div
-            class="absolute inset-y-0 -left-1 -right-1 transition-colors group-hover:bg-n-accent/30"
-            :class="dragging && 'bg-n-accent/40'"
-          ></div>
-        </div>
+            v-show="effectiveMode !== 'docs'"
+            class="relative min-h-0 min-w-0 overflow-hidden bg-n-canvas"
+            :class="isNarrow && effectiveMode === 'split' ? 'h-[48%] shrink-0' : 'flex-1'"
+          >
+            <ClientOnly>
+              <Viewport3D />
+              <template #fallback>
+                <div class="grid h-full w-full place-items-center bg-n-canvas">
+                  <div class="flex flex-col items-center gap-3 text-n-muted">
+                    <span class="i-lucide-box h-6 w-6 animate-pulse text-n-faint"></span>
+                    <span class="text-[13px]">Preparing the 3D architecture…</span>
+                  </div>
+                </div>
+              </template>
+            </ClientOnly>
+            <ViewportHud />
+          </div>
 
-        <!-- Document panel -->
-        <div
-          v-if="effectiveMode !== 'canvas'"
-          class="relative min-h-0 min-w-0"
-          :class="[
-            effectiveMode === 'docs' && 'flex-1',
-            effectiveMode === 'split' && isNarrow && 'flex-1 border-t border-n-border',
-          ]"
-          :style="
-            effectiveMode === 'split' && !isNarrow
-              ? { width: `${docPercent}%`, flex: '0 0 auto' }
-              : undefined
-          "
-        >
-          <NotionDocPanel :centered="effectiveMode === 'docs'" />
-          <SidePanelHandle
+          <!-- Resize handle -->
+          <div
             v-if="effectiveMode === 'split' && !isNarrow"
-            side="right"
-            :open="true"
-            surface="bg"
-            label="Retract document panel"
-            class="right-[calc(100%-1px)]"
-            @toggle="store.setViewMode('canvas')"
-          />
-        </div>
+            class="group relative z-20 w-px shrink-0 cursor-col-resize bg-n-border"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize document panel"
+            :aria-valuenow="Math.round(100 - docPercent)"
+            tabindex="0"
+            @pointerdown="startResize"
+            @pointermove="onResize"
+            @pointerup="stopResize"
+            @pointercancel="stopResize"
+            @keydown="onResizeKey"
+            @dblclick="docPercent = 38"
+          >
+            <div
+              class="absolute inset-y-0 -left-1 -right-1 transition-colors group-hover:bg-n-accent/30"
+              :class="dragging && 'bg-n-accent/40'"
+            ></div>
+          </div>
 
-        <SidePanelHandle
-          v-if="effectiveMode === 'canvas' && !isNarrow"
-          side="right"
-          :open="false"
-          surface="bg"
-          label="Expand document panel"
-          class="right-[-1px]"
-          @toggle="store.setViewMode('split')"
-        />
+          <!-- Document panel -->
+          <div
+            v-if="effectiveMode !== 'canvas'"
+            class="relative min-h-0 min-w-0"
+            :class="[
+              effectiveMode === 'docs' && 'flex-1',
+              effectiveMode === 'split' && isNarrow && 'flex-1 border-t border-n-border',
+            ]"
+            :style="
+              effectiveMode === 'split' && !isNarrow
+                ? { width: `${docPercent}%`, flex: '0 0 auto' }
+                : undefined
+            "
+          >
+            <NotionDocPanel :centered="effectiveMode === 'docs'" />
+            <SidePanelHandle
+              v-if="effectiveMode === 'split' && !isNarrow"
+              side="right"
+              :open="true"
+              surface="bg"
+              label="Retract document panel"
+              class="right-[calc(100%-1px)]"
+              @toggle="store.setViewMode('canvas')"
+            />
+          </div>
+
+          <SidePanelHandle
+            v-if="effectiveMode === 'canvas' && !isNarrow"
+            side="right"
+            :open="false"
+            surface="bg"
+            label="Expand document panel"
+            class="right-[-1px]"
+            @toggle="store.setViewMode('split')"
+          />
+        </template>
       </main>
     </div>
 

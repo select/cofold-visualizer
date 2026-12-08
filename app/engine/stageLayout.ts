@@ -21,7 +21,10 @@ export interface ComputedStagePlate {
   kind: StagePlateKind
   color: number
   outputId?: OutputId
+  outputVisualKind?: string
   sourceBlockIds?: string[]
+  extraSourceBlockIds?: string[]
+  secondaryOutputs?: StagePlateSpec['secondaryOutputs']
   cx: number
   cz: number
   width: number
@@ -421,7 +424,10 @@ export function computeStageLayout(params: ComputeStageLayoutParams): StageLayou
       kind: st.spec.kind,
       color: st.spec.color,
       outputId: st.spec.outputId,
+      outputVisualKind: st.spec.outputVisualKind,
       sourceBlockIds: st.spec.sourceBlockIds,
+      extraSourceBlockIds: st.spec.extraSourceBlockIds,
+      secondaryOutputs: st.spec.secondaryOutputs,
       cx,
       cz,
       width: st.plateWidth,

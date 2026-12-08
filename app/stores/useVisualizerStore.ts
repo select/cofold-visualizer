@@ -1,9 +1,8 @@
 import { defineStore } from 'pinia'
 import { CIF_PRESETS, getCifPresetById } from '~/models/cifExamples'
 import { getInputSourceById } from '~/models/inputExamples'
-import { openfold3Model } from '~/models/openfold3'
 import { getOutputSpecById } from '~/models/outputSpecs'
-import { getModelById } from '~/models/registry'
+import { DEFAULT_MODEL, MODELS, getModelById } from '~/models/registry'
 import type {
   FoldingModelSpec,
   InputSourceId,
@@ -16,7 +15,7 @@ import type {
 } from '~/types/architecture'
 
 export type VisualizerTheme = 'light' | 'dark'
-export type VisualizerViewMode = 'split' | 'canvas' | 'docs'
+export type VisualizerViewMode = 'split' | 'canvas' | 'docs' | 'compare'
 export type DetailLevel = 'simplified' | 'mixed' | 'detailed'
 
 function clampInt(value: number, min: number, max: number): number {
@@ -26,7 +25,7 @@ function clampInt(value: number, min: number, max: number): number {
 
 export const useVisualizerStore = defineStore('visualizer', {
   state: () => ({
-    activeModelId: 'openfold3',
+    activeModelId: DEFAULT_MODEL.id,
     activeStepIndex: 0,
     selectedBlockId: null as string | null,
     hoveredBlockId: null as string | null,
@@ -44,6 +43,7 @@ export const useVisualizerStore = defineStore('visualizer', {
     recycleCycle: 4,
     cameraResetNonce: 0,
     viewMode: 'split' as VisualizerViewMode,
+    compareOrder: MODELS.filter(m => m.status === 'available').map(m => m.id) as string[],
     expandedBlockIds: [] as string[],
     expandedStackBlockIds: [] as string[],
     selectedCifId: CIF_PRESETS[0]!.id as string,
@@ -62,7 +62,22 @@ export const useVisualizerStore = defineStore('visualizer', {
       if (found && found.status === 'available') {
         return found
       }
-      return openfold3Model
+      return DEFAULT_MODEL
+    },
+
+    compareModels(state): FoldingModelSpec[] {
+      const available = MODELS.filter(m => m.status === 'available')
+      const byId = new Map(available.map(m => [m.id, m]))
+      const ordered: FoldingModelSpec[] = []
+      for (const id of state.compareOrder) {
+        const m = byId.get(id)
+        if (m) {
+          ordered.push(m)
+          byId.delete(id)
+        }
+      }
+      for (const m of byId.values()) ordered.push(m)
+      return ordered
     },
 
     activeStep(): WalkthroughStep | null {
@@ -157,6 +172,7 @@ export const useVisualizerStore = defineStore('visualizer', {
       this.activeGlossaryTermId = null
       this.hoverPointer = null
       this.expandedBlockIds = []
+      this.recycleCycle = target.recycleConfig?.defaultCycle ?? 4
       this.cameraResetNonce += 1
     },
 
@@ -377,6 +393,39 @@ export const useVisualizerStore = defineStore('visualizer', {
 
     setViewMode(mode: VisualizerViewMode) {
       this.viewMode = mode
+    },
+
+    moveCompareModel(modelId: string, direction: 'up' | 'down') {
+      const order = this.compareModels.map(m => m.id)
+      const idx = order.indexOf(modelId)
+      if (idx === -1) return
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1
+      if (targetIdx < 0 || targetIdx >= order.length) return
+      const next = [...order]
+      const [moved] = next.splice(idx, 1)
+      next.splice(targetIdx, 0, moved!)
+      this.compareOrder = next
+    },
+
+    reorderCompareModels(fromIndex: number, toIndex: number) {
+      const order = this.compareModels.map(m => m.id)
+      if (
+        fromIndex < 0 ||
+        fromIndex >= order.length ||
+        toIndex < 0 ||
+        toIndex >= order.length ||
+        fromIndex === toIndex
+      ) {
+        return
+      }
+      const next = [...order]
+      const [moved] = next.splice(fromIndex, 1)
+      next.splice(toIndex, 0, moved!)
+      this.compareOrder = next
+    },
+
+    resetCompareOrder() {
+      this.compareOrder = MODELS.filter(m => m.status === 'available').map(m => m.id)
     },
 
     toggleBlockExpanded(id: string) {

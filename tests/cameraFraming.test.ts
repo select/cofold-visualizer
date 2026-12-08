@@ -1,6 +1,10 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { computeCameraFrameForBox } from '~/engine/cameraFraming'
+import {
+  computeCameraFrameForBox,
+  computeFovForAspect,
+  shouldIncludeExternalOutputInFrame,
+} from '~/engine/cameraFraming'
 
 function assertAllCornersInsideFrustum(
   min: [number, number, number],
@@ -99,5 +103,37 @@ describe('computeCameraFrameForBox', () => {
       frame.position[2] - frame.target[2]
     )
     expect(dist).toBeCloseTo(12, 4)
+  })
+})
+
+describe('computeFovForAspect', () => {
+  it('keeps standard 44-46 deg FOV on regular aspect ratios', () => {
+    expect(computeFovForAspect(0.8)).toBe(46)
+    expect(computeFovForAspect(1.6)).toBe(44)
+  })
+
+  it('narrows vertical FOV on ultra-wide strips to cap horizontal FOV around 72 deg', () => {
+    const aspect = 6.5
+    const vFovDeg = computeFovForAspect(aspect)
+    expect(vFovDeg).toBeLessThan(20)
+    const hFovDeg =
+      (2 * Math.atan(Math.tan(((vFovDeg / 2) * Math.PI) / 180) * aspect) * 180) / Math.PI
+    expect(hFovDeg).toBeCloseTo(72, 1)
+  })
+})
+
+describe('shouldIncludeExternalOutputInFrame', () => {
+  it('always includes external outputs in overview mode', () => {
+    expect(shouldIncludeExternalOutputInFrame(5, 8, true)).toBe(true)
+    expect(shouldIncludeExternalOutputInFrame(-1, 8, true)).toBe(true)
+  })
+
+  it('includes directly adjacent external outputs in focused steps', () => {
+    expect(shouldIncludeExternalOutputInFrame(6, 7, false)).toBe(true)
+  })
+
+  it('excludes non-adjacent external outputs (e.g. diffusion coords -> far-right CIF plate)', () => {
+    expect(shouldIncludeExternalOutputInFrame(5, 8, false)).toBe(false)
+    expect(shouldIncludeExternalOutputInFrame(-1, 8, false)).toBe(false)
   })
 })

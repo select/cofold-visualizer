@@ -64,7 +64,7 @@ describe('useVisualizerStore', () => {
     store.toggleSidebar()
     expect(store.sidebarOpen).toBe(false)
 
-    store.setModel('boltz2')
+    store.setModel('nonexistent-model')
     expect(store.activeModelId).toBe('openfold3')
 
     const prevNonce = store.cameraResetNonce

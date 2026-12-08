@@ -31,6 +31,26 @@ export const openfold3Model: FoldingModelSpec = {
     { label: 'Recycles', value: '10 cycles' },
     { label: 'Diffusion', value: '200 steps · 24× DiT' },
   ],
+  sceneCenterX: 13.5,
+  waveConfig: {
+    trunkWindow: [0.26, 0.64],
+    trunkCycles: 3,
+    trunkSliceWindow: [0.32, 0.68],
+    diffusionWindow: [0.69, 0.87],
+    initialDwellScale: 0.6,
+    dwellSegments: [
+      { transition: [0.2, 0.28], scale: 1.0 },
+      { transition: [0.62, 0.69], scale: 0.75 },
+      { transition: [0.81, 0.87], scale: 0.48 },
+    ],
+    recycleEdgePhase: 0.76,
+  },
+  recycleConfig: {
+    gateBlockId: 'trunk-recycle-gate',
+    badgeLabel: '10x loop',
+    cycleCount: 10,
+    defaultCycle: 4,
+  },
   stages: [
     {
       id: 'external-inputs',
@@ -105,6 +125,7 @@ export const openfold3Model: FoldingModelSpec = {
       kind: 'external-output',
       color: 0xea580c,
       outputId: 'confidence-scores',
+      outputVisualKind: 'confidence-scores',
       sourceBlockIds: ['confidence-outputs'],
       minWidth: 5.2,
       minDepth: 6.4,
@@ -117,7 +138,9 @@ export const openfold3Model: FoldingModelSpec = {
       kind: 'external-output',
       color: 0xea580c,
       outputId: 'cif-structure',
+      outputVisualKind: 'cif-structure',
       sourceBlockIds: ['denoised-coords'],
+      extraSourceBlockIds: ['confidence-outputs'],
       minWidth: 7.4,
       minDepth: 6.4,
       phase: 0.97,
@@ -137,6 +160,15 @@ export const openfold3Model: FoldingModelSpec = {
       size: [2.6, 4.0, 2.2],
       color: '#3b82f6',
       matrixStyle: 'sequence',
+      wavePhase: 0.13,
+      isTrunk: true,
+      externalInputs: {
+        kind: 'sequence-helix',
+        inputSourceIds: ['dna-sequence', 'protein-sequence'],
+        plateId: 'external-inputs',
+        phase: 0.08,
+        glyphCenterX: -4.025,
+      },
       description:
         'Tokenized polymer residues (amino acids, nucleotides) and heavy-atom ligand tokens, paired with residue types, MSA profile statistics, and relative positional encodings.',
       formula: 'f_token = concat(restype, profile, deletion_mean) ∈ ℝ^{N_token × 65}',
@@ -274,6 +306,16 @@ export const openfold3Model: FoldingModelSpec = {
       size: [2.4, 2.4, 2.2],
       color: '#0ea5e9',
       matrixStyle: 'local-window',
+      wavePhase: 0.13,
+      isTrunk: true,
+      labelPlacement: 'bottom',
+      externalInputs: {
+        kind: 'small-molecule',
+        inputSourceIds: ['small-molecule'],
+        plateId: 'external-inputs',
+        phase: 0.08,
+        glyphCenterX: -3.8,
+      },
       description:
         'RDKit/CCD reference 3D conformer coordinates, atomic numbers, formal charges, and covalent bond topology for every heavy atom in the complex.',
       formula: 'a_ref = (ref_pos, ref_charge, ref_element, ref_atom_name_chars)',
@@ -416,6 +458,9 @@ export const openfold3Model: FoldingModelSpec = {
       stackCount: 3,
       color: '#6366f1',
       matrixStyle: 'local-window',
+      wavePhase: 0.175,
+      isTrunk: true,
+      labelPlacement: 'bottom',
       description:
         'Encodes fine-grained atomic geometry within 32-atom query × 128-atom key local windows using 3 Atom Transformer blocks (4 heads), then pools atom embeddings into per-token representations.',
       formula: 's_trunk_atom = MeanPool_token(AtomTransformer_3×(a_q, a_pair))',
@@ -558,6 +603,8 @@ export const openfold3Model: FoldingModelSpec = {
       size: [2.8, 1.4, 1.4],
       color: '#4f46e5',
       matrixStyle: 'sequence',
+      wavePhase: 0.175,
+      isTrunk: true,
       description:
         'Concatenation of pooled atom features (384-d) with token-level sequence/profile features (65-d), forming the persistent 449-d input conditioning tensor.',
       formula: 's_input = concat(a_pooled, restype, profile, deletion_mean) ∈ ℝ^{N_token × 449}',
@@ -684,6 +731,8 @@ export const openfold3Model: FoldingModelSpec = {
       size: [2.6, 1.3, 1.3],
       color: '#6366f1',
       matrixStyle: 'sequence',
+      wavePhase: 0.22,
+      isTrunk: true,
       description:
         'Linear projection of s_input into the 384-dimensional trunk single representation space.',
       formula: 's_init = LinearNoBias(s_input) ∈ ℝ^{N_token × 384}',
@@ -811,6 +860,9 @@ export const openfold3Model: FoldingModelSpec = {
       size: [3.0, 3.0, 0.7],
       color: '#8b5cf6',
       matrixStyle: 'pair',
+      wavePhase: 0.22,
+      isTrunk: true,
+      labelPlacement: 'bottom',
       description:
         'All-to-all pairwise token matrix initialized from outer sum of s_init projections, relative positional encoding (chain/residue/token distances), and token bond indicators.',
       formula: 'z_init = Linear(s_i) + Linear(s_j) + RelPosEnc(i, j) + TokenBonds',
@@ -944,6 +996,9 @@ export const openfold3Model: FoldingModelSpec = {
       size: [2.0, 4.4, 1.6],
       color: '#f59e0b',
       matrixStyle: 'transformer',
+      wavePhase: 0.26,
+      recyclePhase: 0.1,
+      isTrunk: true,
       description:
         'Iteratively feeds the previous cycle’s refined single (s_prev) and pair (z_prev) tensors back into the trunk through LayerNorm + Linear residual gates across 10 recycling iterations.',
       formula: 'z ← z_init + Linear(LayerNorm(z_prev)),   s ← s_init + Linear(LayerNorm(s_prev))',
@@ -1087,6 +1142,19 @@ export const openfold3Model: FoldingModelSpec = {
       size: [3.2, 2.8, 0.9],
       stackCount: 2,
       color: '#14b8a6',
+      wavePhase: 0.31,
+      recyclePhase: 0.28,
+      isTrunk: true,
+      labelPlacement: 'bottom',
+      externalInputs: {
+        kind: 'template-cif',
+        inputSourceIds: ['template-cif'],
+        plateId: 'msa-template-inputs',
+        phase: 0.24,
+        cyclePhase: 0.22,
+        glyphCenterX: -4.3,
+        portPeerOffset: [-4.3, -0.35, 0],
+      },
       matrixStyle: 'pair',
       description:
         'Embeds homologous template distograms and unit-vector frames at c_t=64, processes each template independently through 2 Template Pair Stack blocks (Triangle Multiplicative Update c_hidden=64, Triangle Attention 4 heads × 16, SwiGLU), and aggregates into z.',
@@ -1221,6 +1289,18 @@ export const openfold3Model: FoldingModelSpec = {
       size: [2.6, 1.5, 1.5],
       color: '#06b6d4',
       matrixStyle: 'msa',
+      wavePhase: 0.31,
+      recyclePhase: 0.28,
+      isTrunk: true,
+      externalInputs: {
+        kind: 'msa-sheet',
+        inputSourceIds: ['msa-a3m'],
+        plateId: 'msa-template-inputs',
+        phase: 0.24,
+        cyclePhase: 0.22,
+        glyphCenterX: -4.3,
+        portPeerOffset: [-4.3, 1.9, 0],
+      },
       description:
         'Subsamples up to 1024 evolutionary sequences per cycle and embeds residue identities, deletion indicators, and s_input conditioning into a compact c_m=64 MSA tensor.',
       formula: 'm_0 = Linear(msa_feat) + Linear(s_input) ∈ ℝ^{N_msa × N_token × 64}',
@@ -1354,6 +1434,9 @@ export const openfold3Model: FoldingModelSpec = {
       size: [3.4, 3.2, 1.4],
       stackCount: 4,
       color: '#0891b2',
+      wavePhase: 0.33,
+      recyclePhase: 0.32,
+      isTrunk: true,
       matrixStyle: 'msa',
       description:
         'Extracts co-evolutionary couplings via Outer Product Mean (c_hidden=32) into pair z, updates MSA rows with Pair-Weighted Averaging (8 heads × 8) guided by z, and refines z with TriMul (128) + TriAttn (4×32). Discards m after 4 blocks.',
@@ -1498,6 +1581,12 @@ export const openfold3Model: FoldingModelSpec = {
       stackCount: 48,
       color: '#9333ea',
       matrixStyle: 'pair',
+      wavePhase: 0.46,
+      recyclePhase: 0.52,
+      isTrunk: true,
+      labelPlacement: 'bottom',
+      labelOffset: [0, 1.05, 2.1],
+      sliceInteraction: { mode: 'trunk-pair', totalSteps: 48, defaultStep: 24 },
       description:
         'Core 48-block geometric reasoning engine operating on the 2D pair tensor z without an MSA track. Enforces 3D triangle inequality consistency via outgoing/incoming Triangle Multiplicative Updates (128), starting/ending Triangle Attention (4 heads × 32), and 4× SwiGLU transitions.',
       formula: 'z ← TriMul_out(z) + TriMul_in(z) + TriAttn_start(z) + TriAttn_end(z) + SwiGLU(z)',
@@ -1612,6 +1701,10 @@ export const openfold3Model: FoldingModelSpec = {
       stackCount: 48,
       color: '#a855f7',
       matrixStyle: 'transformer',
+      wavePhase: 0.46,
+      recyclePhase: 0.52,
+      isTrunk: true,
+      sliceInteraction: { mode: 'trunk-pair', totalSteps: 48, defaultStep: 24 },
       description:
         'Co-evolving 1D token representation s (384-d) updated across all 48 Pairformer blocks via Multi-Head Attention with Pair Bias (16 heads × 24) projected from z, followed by a 4× SwiGLU feed-forward transition.',
       formula: 's ← s + AttentionWithPairBias(s, z; 16×24);   s ← s + SwiGLU(s)',
@@ -1759,6 +1852,7 @@ export const openfold3Model: FoldingModelSpec = {
       size: [2.6, 4.6, 2.0],
       color: '#ec4899',
       matrixStyle: 'transformer',
+      wavePhase: 0.68,
       description:
         'Fuses frozen trunk embeddings (s_trunk + s_inputs, z_trunk + rel_pos) with log-noise level embeddings via Fourier features (c_fourier=256) and Adaptive LayerNorm (AdaLN) to condition every denoising step.',
       formula: 'n_t = FourierEmb(0.25 · ln(σ_t / σ_data));   s_cond = AdaLN(s_trunk, n_t)',
@@ -1896,6 +1990,8 @@ export const openfold3Model: FoldingModelSpec = {
       stackCount: 3,
       color: '#f43f5e',
       matrixStyle: 'local-window',
+      wavePhase: 0.73,
+      labelPlacement: 'bottom',
       description:
         'Embeds noisy atomic coordinates r_noisy alongside reference conformer features and trunk conditioning using 3 local-window Atom Attention blocks (4 heads, c_atom=128, 32×128), projecting into 768-d token latents.',
       formula: 'a_t = AtomAttnEncoder_3×(r_noisy, a_ref, s_trunk, z_trunk)',
@@ -2039,6 +2135,8 @@ export const openfold3Model: FoldingModelSpec = {
       stackCount: 24,
       color: '#e11d48',
       matrixStyle: 'transformer',
+      wavePhase: 0.78,
+      sliceInteraction: { mode: 'diffusion-steps', totalSteps: 200, defaultStep: 160 },
       description:
         '24-block token-level Diffusion Transformer (c_a=768, 16 heads × 48) with AdaLN noise-level modulation, Pair-Biased Self-Attention from z_trunk, and conditioned SwiGLU transitions.',
       formula: 'a ← a + AdaLN_AttnPairBias(a, s_cond, z_trunk; 16×48) + AdaLN_SwiGLU(a, s_cond)',
@@ -2180,6 +2278,8 @@ export const openfold3Model: FoldingModelSpec = {
       size: [2.4, 2.4, 2.0],
       stackCount: 3,
       color: '#fb7185',
+      wavePhase: 0.83,
+      labelPlacement: 'bottom',
       matrixStyle: 'local-window',
       description:
         'Broadcasts updated 768-d token latents back to individual atoms, refines local 32×128 neighborhoods across 3 Atom Transformer blocks, and predicts the EDM coordinate update r_update.',
@@ -2281,6 +2381,8 @@ export const openfold3Model: FoldingModelSpec = {
       size: [3.8, 3.8, 3.8],
       color: '#10b981',
       matrixStyle: 'point-cloud',
+      wavePhase: 0.86,
+      labelOffset: [0, 1.2, 0],
       description:
         'Final all-atom 3D biomolecular complex generated via 200 stochastic EDM denoising steps (s_max=160.0 to s_min=4e-4, σ_data=16, ρ=7) with random augmentation alignment at each step.',
       formula: 'σ_t = σ_data · (s_max^{1/p} + t·(s_min^{1/p} − s_max^{1/p}))^p',
@@ -2425,6 +2527,7 @@ export const openfold3Model: FoldingModelSpec = {
       size: [3.0, 2.4, 1.8],
       stackCount: 4,
       color: '#22c55e',
+      wavePhase: 0.89,
       matrixStyle: 'pair',
       description:
         'Embeds predicted representative-atom pairwise distances (39 bins covering 3.25–50.75 Å) into z_trunk and runs a lightweight 4-block Pairformer to calibrate structure-aware confidence.',
@@ -2564,6 +2667,7 @@ export const openfold3Model: FoldingModelSpec = {
       size: [3.4, 2.6, 1.4],
       color: '#16a34a',
       matrixStyle: 'heatmap',
+      wavePhase: 0.93,
       description:
         'Predicts per-atom pLDDT (50 bins), Predicted Aligned Error PAE (64 bins, 0–32 Å), Predicted Distance Error PDE (64 bins), Distogram (64 bins, 2–22 Å), Experimentally Resolved (2 bins), and sample ranking score (0.2 pTM + 0.8 ipTM).',
       formula: 'ranking_score = 0.2 · pTM + 0.8 · ipTM',
@@ -2773,6 +2877,7 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'pairformer-single',
       kind: 'pair-bias',
       label: 'pair bias (16×24)',
+      dynamicSliceLink: true,
     },
     {
       id: 'e-recycle-arc-single',
@@ -2780,6 +2885,8 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'trunk-recycle-gate',
       kind: 'recycle',
       label: 's_prev (10 cycles)',
+      portPriority: 'top',
+      routingStyle: 'recycle-main',
       controlPoints: [
         [13.8, 3.2, -1.8],
         [14.2, 5.4, -2.0],
@@ -2799,6 +2906,10 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'trunk-recycle-gate',
       kind: 'recycle',
       label: 'z_prev (10 cycles)',
+      skipTargetPort: true,
+      routingStyle: 'recycle-merge',
+      mergeTargetEdgeId: 'e-recycle-arc-single',
+      arrowhead: false,
       controlPoints: [
         [13.9, -0.5, 0.45],
         [14.5, 2.2, 0.4],
@@ -2826,6 +2937,7 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'atom-attn-encoder-diff',
       kind: 'conditioning',
       label: 's_trunk',
+      portPriority: 'bottom',
       controlPoints: [
         [14.5, 0.0, -0.4],
         [17.5, -2.15, 0.8],
@@ -2845,6 +2957,7 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'atom-attn-encoder-diff',
       kind: 'conditioning',
       label: 's_cond, z_cond',
+      labelOffset: 0.9,
     },
     {
       id: 'e-diff-cond-to-dit',
@@ -2852,6 +2965,7 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'diffusion-transformer',
       kind: 'conditioning',
       label: 'AdaLN + pair bias',
+      labelOffset: 0.9,
     },
     {
       id: 'e-atom-enc-to-dit',
@@ -2886,6 +3000,9 @@ export const openfold3Model: FoldingModelSpec = {
       to: 'aux-pairformer',
       kind: 'forward',
       label: 'z_trunk',
+      wavePhase: 0.89,
+      portPriority: 'bottom',
+      routingStyle: 'underpass',
       controlPoints: [
         [13.5, -5.5, -0.8],
         [29.0, -5.5, -1.4],

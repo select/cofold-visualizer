@@ -1,3 +1,5 @@
+import type { OverviewWaveConfig } from '~/types/architecture'
+
 export const OVERVIEW_CAMERA_FOLLOW_MAX_DIST = 28
 export const DEFAULT_SCENE_WIDTH = 104
 
@@ -41,11 +43,20 @@ export function computeWaveGlow(activeWaveT: number, center: number, width = 0.0
   return Math.exp(-Math.pow(d / width, 2))
 }
 
-export function computeCycleGlow(activeWaveT: number, center: number, width = 0.022): number {
-  if (activeWaveT < 0) return 0
+export function computeCycleGlow(
+  activeWaveT: number,
+  center: number,
+  width = 0.022,
+  trunkWindow: [number, number] = [0.26, 0.64],
+  trunkCycles = 3
+): number {
+  if (activeWaveT < 0 || trunkCycles <= 0) return 0
+  const [tStart, tEnd] = trunkWindow
+  const span = tEnd - tStart
+  if (span <= 0) return 0
   let best = 0
-  for (let k = 0; k < 3; k++) {
-    const c = 0.26 + ((k + center) / 3) * 0.38
+  for (let k = 0; k < trunkCycles; k++) {
+    const c = tStart + ((k + center) / trunkCycles) * span
     const g = computeWaveGlow(activeWaveT, c, width)
     if (g > best) best = g
   }
@@ -53,23 +64,21 @@ export function computeCycleGlow(activeWaveT: number, center: number, width = 0.
 }
 
 export function computeStagePlateGlow(
-  plateIndex: number,
+  _plateIndex: number,
   phase: number,
   width: number,
   activeWaveT: number,
-  recyclePhase?: number | null
+  recyclePhase?: number | null,
+  trunkWindow?: [number, number],
+  trunkCycles?: number
 ): number {
   let sGlow = computeWaveGlow(activeWaveT, phase, width)
-  const effectiveRecyclePhase =
-    recyclePhase !== undefined
-      ? recyclePhase
-      : plateIndex === 2
-        ? 0.24
-        : plateIndex === 3
-          ? 0.52
-          : null
+  const effectiveRecyclePhase = recyclePhase ?? null
   if (effectiveRecyclePhase !== null) {
-    sGlow = Math.max(sGlow, computeCycleGlow(activeWaveT, effectiveRecyclePhase, 0.032))
+    sGlow = Math.max(
+      sGlow,
+      computeCycleGlow(activeWaveT, effectiveRecyclePhase, 0.032, trunkWindow, trunkCycles)
+    )
   }
   return sGlow
 }
@@ -150,33 +159,37 @@ export function computeZoomWaveTimeScale(
 }
 
 /**
- * Slows down wave progression in shorter-phase regions (inputs, diffusion,
- * and output/confidence heads) so every stage gets balanced screen time.
+ * Slows down wave progression in shorter-phase regions when configured via
+ * `waveConfig.dwellSegments` so every stage gets balanced screen time.
+ * Defaults to uniform 1.0x speed when no dwell segments are configured.
  */
-export function computeAreaDwellScale(activeWaveT: number): number {
+export function computeAreaDwellScale(
+  activeWaveT: number,
+  waveConfig?: OverviewWaveConfig
+): number {
   if (activeWaveT < 0) return 1
-  // Pre-trunk inputs & embedder (0..0.24) -> ~0.6x speed
-  const enterTrunk = smoothstep(0.2, 0.28, activeWaveT)
-  // Exit trunk into diffusion (0.62..0.69) -> ~0.75x speed
-  const enterDiffusion = smoothstep(0.62, 0.69, activeWaveT)
-  // Exit diffusion into CIF / Confidence / Outputs (0.81..0.87) -> ~0.48x speed
-  const enterOutputs = smoothstep(0.81, 0.87, activeWaveT)
+  const segments = waveConfig?.dwellSegments
+  if (!segments || segments.length === 0) return 1
 
-  const preToTrunk = 0.6 + (1.0 - 0.6) * enterTrunk
-  const trunkToDiff = preToTrunk + (0.75 - preToTrunk) * enterDiffusion
-  return trunkToDiff + (0.48 - trunkToDiff) * enterOutputs
+  let scale = waveConfig.initialDwellScale ?? 1
+  for (const seg of segments) {
+    const t = smoothstep(seg.transition[0], seg.transition[1], activeWaveT)
+    scale = scale + (seg.scale - scale) * t
+  }
+  return scale
 }
 
 export function computeEffectiveWaveSpeed(
   targetDist: number,
   activeWaveT: number,
-  maxFollowDist = OVERVIEW_CAMERA_FOLLOW_MAX_DIST
+  maxFollowDist = OVERVIEW_CAMERA_FOLLOW_MAX_DIST,
+  waveConfig?: OverviewWaveConfig
 ): number {
   const zoomScale = computeZoomWaveTimeScale(targetDist, maxFollowDist)
   if (targetDist >= maxFollowDist) return zoomScale
   // Blend in area dwell scaling as the user zooms in
   const dwellBlend = 1 - clamp01((targetDist - 12) / (maxFollowDist - 12))
-  const dwellScale = computeAreaDwellScale(activeWaveT)
+  const dwellScale = computeAreaDwellScale(activeWaveT, waveConfig)
   const effectiveDwell = 1 + (dwellScale - 1) * dwellBlend
   return zoomScale * effectiveDwell
 }

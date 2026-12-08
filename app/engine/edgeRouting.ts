@@ -13,58 +13,93 @@ export interface EdgePortOffsets {
   endDy: number
 }
 
+export interface ExternalPortConnection {
+  id: string
+  blockId: string
+  direction: 'in' | 'out'
+  /** World Y of the external peer used to order ports without crossing. */
+  peerY: number
+  peerX?: number
+  peerZ?: number
+}
+
 export const DEFAULT_PORT_SPACING = 1.05
 export const MAX_PORT_SPREAD_RATIO = 0.74
 export const PORT_FACE_MARGIN = 0.28
 export const DEFAULT_BEZIER_HANDLE_FRAC = 0.45
 export const HORIZONTAL_ROUTING_MIN_DX = 0.8
 
+type PortEntry =
+  | { kind: 'edge'; edge: DataFlowEdge }
+  | { kind: 'external'; ext: ExternalPortConnection }
+
 export function computeEdgePortOffsets(
   edges: DataFlowEdge[],
-  blockBounds: ReadonlyMap<string, EdgeRoutingBlockBounds>
+  blockBounds: ReadonlyMap<string, EdgeRoutingBlockBounds>,
+  externalConnections: ExternalPortConnection[] = []
 ): Map<string, EdgePortOffsets> {
   const result = new Map<string, EdgePortOffsets>()
   for (const edge of edges) {
     result.set(edge.id, { startDy: 0, endDy: 0 })
   }
+  for (const ext of externalConnections) {
+    result.set(ext.id, { startDy: 0, endDy: 0 })
+  }
 
-  const outgoingByBlock = new Map<string, DataFlowEdge[]>()
-  const incomingByBlock = new Map<string, DataFlowEdge[]>()
+  const outgoingByBlock = new Map<string, PortEntry[]>()
+  const incomingByBlock = new Map<string, PortEntry[]>()
   for (const edge of edges) {
     if (edge.kind === 'pair-bias') continue
 
-    const outList = outgoingByBlock.get(edge.from) ?? []
-    outList.push(edge)
-    outgoingByBlock.set(edge.from, outList)
+    if (!edge.skipSourcePort) {
+      const outList = outgoingByBlock.get(edge.from) ?? []
+      outList.push({ kind: 'edge', edge })
+      outgoingByBlock.set(edge.from, outList)
+    }
 
-    if (edge.id === 'e-recycle-arc-pair') continue
-    const inList = incomingByBlock.get(edge.to) ?? []
-    inList.push(edge)
-    incomingByBlock.set(edge.to, inList)
+    if (!edge.skipTargetPort) {
+      const inList = incomingByBlock.get(edge.to) ?? []
+      inList.push({ kind: 'edge', edge })
+      incomingByBlock.set(edge.to, inList)
+    }
+  }
+  for (const ext of externalConnections) {
+    const map = ext.direction === 'out' ? outgoingByBlock : incomingByBlock
+    const list = map.get(ext.blockId) ?? []
+    list.push({ kind: 'external', ext })
+    map.set(ext.blockId, list)
   }
 
-  const assignOffsets = (list: DataFlowEdge[], blockId: string, isOutgoing: boolean): void => {
+  const assignOffsets = (list: PortEntry[], blockId: string, isOutgoing: boolean): void => {
     if (list.length <= 1) return
     const bounds = blockBounds.get(blockId)
     if (!bounds) return
 
-    const getSortTuple = (edge: DataFlowEdge): [number, number, number] => {
+    const getId = (entry: PortEntry): string =>
+      entry.kind === 'edge' ? entry.edge.id : entry.ext.id
+
+    const getSortTuple = (entry: PortEntry): [number, number, number] => {
+      if (entry.kind === 'external') {
+        const px = entry.ext.peerX ?? bounds.position[0]
+        const pz = entry.ext.peerZ ?? bounds.position[2]
+        return [entry.ext.peerY, isOutgoing ? -px : px, pz]
+      }
+      const edge = entry.edge
       if (isOutgoing) {
         const target = blockBounds.get(edge.to)
         const tx = target?.position[0] ?? 0
         const ty = target?.position[1] ?? 0
         const tz = target?.position[2] ?? 0
-        if (edge.kind === 'recycle') return [Infinity, -tx, tz]
-        if (edge.id === 'e-pf-pair-to-aux') return [-Infinity, -tx, tz]
+        if (edge.portPriority === 'top' || edge.kind === 'recycle') return [Infinity, -tx, tz]
+        if (edge.portPriority === 'bottom') return [-Infinity, -tx, tz]
         return [ty, -tx, tz]
       }
       const source = blockBounds.get(edge.from)
       const sx = source?.position[0] ?? 0
       const sy = source?.position[1] ?? 0
       const sz = source?.position[2] ?? 0
-      if (edge.id === 'e-recycle-arc-single') return [Infinity, sx, sz]
-      if (edge.id === 'e-pf-pair-to-aux') return [-Infinity, sx, sz]
-      if (edge.id === 'e-pf-single-to-atom-enc') return [-Infinity, sx, sz]
+      if (edge.portPriority === 'top') return [Infinity, sx, sz]
+      if (edge.portPriority === 'bottom') return [-Infinity, sx, sz]
       return [sy, sx, sz]
     }
 
@@ -74,7 +109,7 @@ export function computeEdgePortOffsets(
       if (kb[0] !== ka[0]) return kb[0] - ka[0]
       if (kb[1] !== ka[1]) return kb[1] - ka[1]
       if (kb[2] !== ka[2]) return kb[2] - ka[2]
-      return a.id.localeCompare(b.id)
+      return getId(a).localeCompare(getId(b))
     })
 
     const sy = bounds.size[1]
@@ -82,7 +117,7 @@ export function computeEdgePortOffsets(
     const spread = Math.min(maxSpread, (sorted.length - 1) * DEFAULT_PORT_SPACING)
     for (let i = 0; i < sorted.length; i++) {
       const dy = (0.5 - i / (sorted.length - 1)) * spread
-      const entry = result.get(sorted[i]!.id)!
+      const entry = result.get(getId(sorted[i]!))!
       if (isOutgoing) {
         entry.startDy = dy
       } else {
@@ -96,16 +131,6 @@ export function computeEdgePortOffsets(
   }
   for (const [blockId, list] of incomingByBlock) {
     assignOffsets(list, blockId, false)
-  }
-
-  // Reserve space for external input connector arrows on msa-embedder and template-embedder
-  const sInputToMsa = result.get('e-s-input-to-msa-emb')
-  if (sInputToMsa) {
-    sInputToMsa.endDy = -0.35
-  }
-  const recycleToTemplate = result.get('e-recycle-to-template')
-  if (recycleToTemplate) {
-    recycleToTemplate.endDy = 0.55
   }
 
   return result

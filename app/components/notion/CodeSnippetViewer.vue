@@ -4,6 +4,7 @@ import type { CodeRef } from '~/types/architecture'
 
 const props = defineProps<{
   codeRef: CodeRef
+  repoFiles?: string[]
 }>()
 
 interface CodeLine {
@@ -291,182 +292,50 @@ interface TreeNode {
   open?: boolean
 }
 
-const FILE_TREE: TreeNode[] = [
-  { name: 'openfold3', depth: 0, kind: 'dir', open: true },
-  { name: 'configs', depth: 1, kind: 'dir', open: false },
-  { name: 'datasets', depth: 1, kind: 'dir', open: false },
-  { name: 'projects', depth: 1, kind: 'dir', open: true },
-  { name: 'of3_all_atom', depth: 2, kind: 'dir', open: true },
-  {
-    name: 'model.py',
-    depth: 3,
-    kind: 'file',
-    fullPath: 'openfold3/projects/of3_all_atom/model.py',
-  },
-  {
-    name: 'model_config.py',
-    depth: 3,
-    kind: 'file',
-    fullPath: 'openfold3/projects/of3_all_atom/config/model_config.py',
-  },
-  { name: 'core', depth: 1, kind: 'dir', open: true },
-  { name: 'metrics', depth: 2, kind: 'dir', open: true },
-  {
-    name: 'confidence.py',
-    depth: 3,
-    kind: 'file',
-    fullPath: 'openfold3/core/metrics/confidence.py',
-  },
-  { name: 'model', depth: 2, kind: 'dir', open: true },
-  { name: 'feature_embedders', depth: 3, kind: 'dir', open: true },
-  {
-    name: 'input_embedders.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/feature_embedders/input_embedders.py',
-  },
-  { name: 'heads', depth: 3, kind: 'dir', open: true },
-  {
-    name: 'head_modules.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/heads/head_modules.py',
-  },
-  {
-    name: 'prediction_heads.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/heads/prediction_heads.py',
-  },
-  { name: 'latent', depth: 3, kind: 'dir', open: true },
-  {
-    name: 'base_blocks.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/latent/base_blocks.py',
-  },
-  {
-    name: 'msa_module.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/latent/msa_module.py',
-  },
-  {
-    name: 'pairformer.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/latent/pairformer.py',
-  },
-  {
-    name: 'template_module.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/latent/template_module.py',
-  },
-  { name: 'layers', depth: 3, kind: 'dir', open: true },
-  {
-    name: 'attention_pair_bias.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/layers/attention_pair_bias.py',
-  },
-  {
-    name: 'diffusion_conditioning.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/layers/diffusion_conditioning.py',
-  },
-  {
-    name: 'diffusion_transformer.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/layers/diffusion_transformer.py',
-  },
-  {
-    name: 'msa.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/layers/msa.py',
-  },
-  {
-    name: 'outer_product_mean.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/layers/outer_product_mean.py',
-  },
-  {
-    name: 'sequence_local_atom_attention.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/layers/sequence_local_atom_attention.py',
-  },
-  {
-    name: 'transition.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/layers/transition.py',
-  },
-  {
-    name: 'triangular_attention.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/layers/triangular_attention.py',
-  },
-  {
-    name: 'triangular_multiplicative_update.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/layers/triangular_multiplicative_update.py',
-  },
-  { name: 'primitives', depth: 3, kind: 'dir', open: true },
-  {
-    name: 'activations.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/primitives/activations.py',
-  },
-  {
-    name: 'attention.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/primitives/attention.py',
-  },
-  {
-    name: 'linear.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/primitives/linear.py',
-  },
-  {
-    name: 'normalization.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/primitives/normalization.py',
-  },
-  { name: 'structure', depth: 3, kind: 'dir', open: true },
-  {
-    name: 'augmentation.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/structure/augmentation.py',
-  },
-  {
-    name: 'diffusion_module.py',
-    depth: 4,
-    kind: 'file',
-    fullPath: 'openfold3/core/model/structure/diffusion_module.py',
-  },
-  { name: 'utils', depth: 2, kind: 'dir', open: true },
-  {
-    name: 'relpos.py',
-    depth: 3,
-    kind: 'file',
-    fullPath: 'openfold3/core/utils/relpos.py',
-  },
-  { name: 'tests', depth: 1, kind: 'dir', open: false },
-  { name: 'pyproject.toml', depth: 1, kind: 'file' },
-  { name: 'README.md', depth: 1, kind: 'file' },
-]
+interface TrieDir {
+  dirs: Map<string, TrieDir>
+  files: Map<string, string>
+}
+
+function buildFileTree(paths: string[]): TreeNode[] {
+  const root: TrieDir = { dirs: new Map(), files: new Map() }
+  for (const rawPath of paths) {
+    const parts = rawPath.split('/').filter(Boolean)
+    if (parts.length === 0) continue
+    let cur = root
+    for (let i = 0; i < parts.length - 1; i++) {
+      const seg = parts[i]!
+      let next = cur.dirs.get(seg)
+      if (!next) {
+        next = { dirs: new Map(), files: new Map() }
+        cur.dirs.set(seg, next)
+      }
+      cur = next
+    }
+    cur.files.set(parts[parts.length - 1]!, rawPath)
+  }
+
+  const out: TreeNode[] = []
+  const walk = (dir: TrieDir, depth: number) => {
+    const dirNames = [...dir.dirs.keys()].sort((a, b) => a.localeCompare(b))
+    for (const name of dirNames) {
+      out.push({ name, depth, kind: 'dir', open: true })
+      walk(dir.dirs.get(name)!, depth + 1)
+    }
+    const fileNames = [...dir.files.keys()].sort((a, b) => a.localeCompare(b))
+    for (const name of fileNames) {
+      out.push({ name, depth, kind: 'file', fullPath: dir.files.get(name)! })
+    }
+  }
+  walk(root, 0)
+  return out
+}
+
+const fileTree = computed<TreeNode[]>(() => {
+  const unique = new Set<string>(props.repoFiles ?? [])
+  if (props.codeRef.file) unique.add(props.codeRef.file)
+  return buildFileTree([...unique])
+})
 
 function isActiveFile(node: TreeNode): boolean {
   return node.kind === 'file' && node.fullPath === props.codeRef.file
@@ -474,7 +343,7 @@ function isActiveFile(node: TreeNode): boolean {
 
 const TREE_ROW_HEIGHT = 16
 const treeTranslateY = computed(() => {
-  const activeIdx = FILE_TREE.findIndex(n => isActiveFile(n))
+  const activeIdx = fileTree.value.findIndex(n => isActiveFile(n))
   if (activeIdx < 0) return 0
   const halfHeight = isExpanded.value ? 240 : 140
   return Math.round(halfHeight - activeIdx * TREE_ROW_HEIGHT - TREE_ROW_HEIGHT / 2)
@@ -743,7 +612,7 @@ function tokenizePython(line: string): Token[] {
           :style="{ transform: `translateY(${treeTranslateY}px)` }"
         >
           <div
-            v-for="(node, ni) in FILE_TREE"
+            v-for="(node, ni) in fileTree"
             :key="ni"
             class="flex h-[16px] items-center gap-1 pr-2 text-[10px] leading-none"
             :class="

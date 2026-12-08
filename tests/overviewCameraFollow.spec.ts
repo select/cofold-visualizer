@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { openfold3Model } from '~/models/openfold3'
 import {
   OVERVIEW_CAMERA_FOLLOW_MAX_DIST,
   computeActivePlateTarget,
@@ -30,14 +31,21 @@ describe('overviewCameraFollow', () => {
     expect(computeCycleGlow(peak1, 0.24, 0.032)).toBeCloseTo(1, 5)
   })
 
-  it('boosts stage plates 2 and 3 during trunk recycling cycles', () => {
+  it('boosts stage plates with explicit recyclePhase during trunk recycling cycles', () => {
     const cycle1Peak = 0.26 + (1.24 / 3) * 0.38
     const cycle2Peak = 0.26 + (1.52 / 3) * 0.38
 
-    expect(computeStagePlateGlow(2, 0.45, 0.08, cycle1Peak)).toBeCloseTo(1, 5)
-    expect(computeStagePlateGlow(3, 0.62, 0.08, cycle2Peak)).toBeCloseTo(1, 5)
-    // Other plates use standard waveGlow
+    expect(computeStagePlateGlow(2, 0.45, 0.08, cycle1Peak, 0.24)).toBeCloseTo(1, 5)
+    expect(computeStagePlateGlow(3, 0.62, 0.08, cycle2Peak, 0.52)).toBeCloseTo(1, 5)
+    // Without recyclePhase, plates use standard waveGlow (no hardcoded index fallback)
+    expect(computeStagePlateGlow(2, 0.45, 0.08, cycle1Peak)).toBeLessThan(0.95)
     expect(computeStagePlateGlow(0, 0.1, 0.08, 0.1)).toBeCloseTo(1, 5)
+  })
+
+  it('supports custom trunkWindow and trunkCycles in computeCycleGlow', () => {
+    // 2 cycles in [0.2, 0.6], center 0.5 -> cycle 0 peak at 0.3, cycle 1 peak at 0.5
+    expect(computeCycleGlow(0.3, 0.5, 0.02, [0.2, 0.6], 2)).toBeCloseTo(1, 5)
+    expect(computeCycleGlow(0.5, 0.5, 0.02, [0.2, 0.6], 2)).toBeCloseTo(1, 5)
   })
 
   it('returns null target when no plate exceeds the glow threshold', () => {
@@ -132,21 +140,36 @@ describe('overviewCameraFollow', () => {
     expect(computeZoomWaveTimeScale(18)).toBeGreaterThan(0.35)
     expect(computeZoomWaveTimeScale(18)).toBeLessThan(1)
 
-    // Shorter regions (inputs & outputs) run slower than the 3x trunk loop
-    const trunkDwell = computeAreaDwellScale(0.45)
-    const inputDwell = computeAreaDwellScale(0.1)
-    const outputDwell = computeAreaDwellScale(0.92)
+    // Without waveConfig, dwell scale defaults to uniform 1.0
+    expect(computeAreaDwellScale(0.1)).toBe(1)
+    expect(computeAreaDwellScale(0.92)).toBe(1)
+
+    // With OpenFold3 waveConfig, shorter regions (inputs & outputs) run slower than the 3x trunk loop
+    const waveConfig = openfold3Model.waveConfig
+    const trunkDwell = computeAreaDwellScale(0.45, waveConfig)
+    const inputDwell = computeAreaDwellScale(0.1, waveConfig)
+    const outputDwell = computeAreaDwellScale(0.92, waveConfig)
     expect(trunkDwell).toBeCloseTo(1, 3)
     expect(inputDwell).toBeLessThan(trunkDwell)
     expect(outputDwell).toBeLessThan(inputDwell)
 
     // Full overview keeps 1.0x speed everywhere
-    expect(computeEffectiveWaveSpeed(40, 0.1)).toBe(1)
-    expect(computeEffectiveWaveSpeed(40, 0.92)).toBe(1)
+    expect(computeEffectiveWaveSpeed(40, 0.1, OVERVIEW_CAMERA_FOLLOW_MAX_DIST, waveConfig)).toBe(1)
+    expect(computeEffectiveWaveSpeed(40, 0.92, OVERVIEW_CAMERA_FOLLOW_MAX_DIST, waveConfig)).toBe(1)
 
     // Zoomed in slows down overall and gives output/input regions extra dwell time
-    const zoomedTrunk = computeEffectiveWaveSpeed(12, 0.45)
-    const zoomedOutput = computeEffectiveWaveSpeed(12, 0.92)
+    const zoomedTrunk = computeEffectiveWaveSpeed(
+      12,
+      0.45,
+      OVERVIEW_CAMERA_FOLLOW_MAX_DIST,
+      waveConfig
+    )
+    const zoomedOutput = computeEffectiveWaveSpeed(
+      12,
+      0.92,
+      OVERVIEW_CAMERA_FOLLOW_MAX_DIST,
+      waveConfig
+    )
     expect(zoomedTrunk).toBeLessThan(0.6)
     expect(zoomedOutput).toBeLessThan(zoomedTrunk)
   })

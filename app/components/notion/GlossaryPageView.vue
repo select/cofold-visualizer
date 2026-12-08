@@ -129,14 +129,14 @@ const filteredEntries = computed<GlossaryEntry[]>(() => {
       <GlossaryText :text="activeEntry.summary" />
     </p>
 
-    <!-- Why OpenFold3 uses it -->
+    <!-- Why this model uses it -->
     <div v-if="activeEntry.whyItMatters" class="n-callout mt-6" data-tone="blue">
       <span
         class="i-lucide-sparkles mt-[2px] h-5 w-5 shrink-0 text-[#337ea9] dark:text-[#5aa6d1]"
       ></span>
       <div class="min-w-0 flex-1">
         <p class="mb-0.5 text-[12px] font-semibold uppercase tracking-wide text-n-muted">
-          Why OpenFold3 uses it
+          Why {{ store.activeModel.name }} uses it
         </p>
         <p class="text-[15px] leading-[1.6] text-n-text">
           <GlossaryText :text="activeEntry.whyItMatters" />
@@ -162,10 +162,10 @@ const filteredEntries = computed<GlossaryEntry[]>(() => {
       :active-code-ref-key="activeEntry.visualActiveKey"
     />
 
-    <!-- Where it's used in OpenFold3 -->
+    <!-- Where it's used in the active model -->
     <template v-if="usedInBlocks.length">
       <h3 class="mt-8 flex items-center gap-2 text-[16px] font-semibold text-n-text">
-        Where it's used in OpenFold3
+        Where it's used in {{ store.activeModel.name }}
         <span class="text-[12px] font-normal text-n-faint">click to inspect in 3D</span>
       </h3>
       <div class="mt-2.5 flex flex-wrap gap-1.5">
@@ -241,7 +241,7 @@ const filteredEntries = computed<GlossaryEntry[]>(() => {
     </h1>
     <p class="mt-1.5 text-[15px] text-n-muted">
       Plain-English reference for {{ GLOSSARY_ENTRIES.length }} architecture, math, confidence, and
-      bioinformatics terms used across OpenFold3.
+      bioinformatics terms used across {{ store.activeModel.name }}.
     </p>
 
     <!-- Search & category filter -->

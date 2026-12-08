@@ -90,11 +90,14 @@ describe('OpenFold3 architecture specification', () => {
 })
 
 describe('Model registry', () => {
-  it('contains OpenFold3 as available and coming-soon placeholders', () => {
-    expect(MODELS.length).toBeGreaterThanOrEqual(3)
+  it('contains all available folding models and returns undefined for unknown ids', () => {
+    expect(MODELS.length).toBeGreaterThanOrEqual(5)
     expect(getModelById('openfold3')?.status).toBe('available')
-    expect(getModelById('boltz2')?.status).toBe('coming-soon')
-    expect(getModelById('chai1')?.status).toBe('coming-soon')
+    expect(getModelById('protenix')?.status).toBe('available')
+    expect(getModelById('esmfold')?.status).toBe('available')
+    expect(getModelById('boltz2')?.status).toBe('available')
+    expect(getModelById('simplefold2')?.status).toBe('available')
+    expect(getModelById('chai1')).toBeUndefined()
     expect(getModelById('nonexistent')).toBeUndefined()
   })
 })

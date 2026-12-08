@@ -56,7 +56,7 @@ const shortTabLabel: Record<string, string> = {
     <div class="border-b border-n-border px-4 py-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-[12px] font-semibold uppercase tracking-wide text-n-muted">
-          OpenFold3 LayerNorm Variants
+          LayerNorm Variants
         </span>
         <span class="n-mono text-[11px] text-n-faint">
           {{ activeVariant.file.split('/').pop() }}:L{{ activeVariant.startLine }}
@@ -376,7 +376,7 @@ const shortTabLabel: Record<string, string> = {
 
       <div>
         <p class="text-[11px] font-medium uppercase tracking-wide text-n-faint">
-          Where used in OpenFold3
+          Where used in architecture
         </p>
         <ul class="mt-1 space-y-1">
           <li

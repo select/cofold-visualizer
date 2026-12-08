@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 import type { VisualizerViewMode } from '~/stores/useVisualizerStore'
 
@@ -10,13 +10,42 @@ const detailLevels: Array<{ id: 'simplified' | 'detailed'; label: string; icon: 
   { id: 'detailed', label: 'All Detailed', icon: 'i-lucide-cpu' },
 ]
 
-const viewModes: Array<{ id: VisualizerViewMode; label: string; icon: string }> = [
+type SingleViewMode = Exclude<VisualizerViewMode, 'compare'>
+
+const viewModes: Array<{ id: SingleViewMode; label: string; icon: string }> = [
   { id: 'split', label: 'Split', icon: 'i-lucide-columns-2' },
   { id: 'canvas', label: '3D Focus', icon: 'i-lucide-box' },
   { id: 'docs', label: 'Docs', icon: 'i-lucide-file-text' },
 ]
 
+const lastSingleMode = ref<SingleViewMode>('split')
+
+watch(
+  () => store.viewMode,
+  mode => {
+    if (mode !== 'compare') {
+      lastSingleMode.value = mode
+    }
+  },
+  { immediate: true }
+)
+
+function toggleCompareMode() {
+  if (store.viewMode === 'compare') {
+    store.setViewMode(lastSingleMode.value)
+  } else {
+    store.setViewMode('compare')
+  }
+}
+
 const leaf = computed(() => {
+  if (store.viewMode === 'compare') {
+    return {
+      icon: 'i-lucide-rows-3',
+      label: 'Compare All Models',
+      color: null,
+    }
+  }
   if (store.selectedBlock) {
     return {
       icon: 'i-lucide-box',
@@ -167,7 +196,31 @@ const leaf = computed(() => {
         )
       "
     >
-      <span :class="viewModes.find(m => m.id === store.viewMode)?.icon" class="h-4 w-4"></span>
+      <span
+        :class="
+          viewModes.find(
+            m => m.id === (store.viewMode === 'compare' ? lastSingleMode : store.viewMode)
+          )?.icon
+        "
+        class="h-4 w-4"
+      ></span>
+    </button>
+
+    <button
+      type="button"
+      :aria-pressed="store.viewMode === 'compare'"
+      aria-label="Compare all models"
+      title="Compare all models side-by-side"
+      class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors"
+      :class="
+        store.viewMode === 'compare'
+          ? 'border-n-border bg-n-hover text-n-text shadow-[0_1px_2px_rgba(15,15,15,0.1)]'
+          : 'border-n-border bg-n-bg text-n-muted hover:bg-n-hover hover:text-n-text'
+      "
+      @click="toggleCompareMode()"
+    >
+      <span class="i-lucide-rows-3 h-3.5 w-3.5"></span>
+      <span class="hidden sm:inline">Compare</span>
     </button>
 
     <div class="mx-0.5 hidden h-4 w-px bg-n-border sm:block"></div>

@@ -392,5 +392,54 @@ describe('edgeRouting', () => {
       // Closer target X ('t1' at x=8 vs 't2' at x=12) gets the upper port
       expect(portsAB.get('e-1')!.startDy).toBeGreaterThan(portsAB.get('e-2')!.startDy)
     })
+
+    it('assigns non-overlapping ports when external input connections share a block face', () => {
+      const { bounds } = buildLayoutBounds()
+      const msa = bounds.get('msa-embedder')!
+      const tpl = bounds.get('template-embedder')!
+      const ports = computeEdgePortOffsets(openfold3Model.edges, bounds, [
+        {
+          id: 'ext-in:msa-embedder',
+          blockId: 'msa-embedder',
+          direction: 'in',
+          peerY: msa.position[1] + 1.9,
+        },
+        {
+          id: 'ext-in:template-embedder',
+          blockId: 'template-embedder',
+          direction: 'in',
+          peerY: tpl.position[1] - 0.35,
+        },
+      ])
+
+      // MSA external input is above s_input -> upper port on msa-embedder
+      expect(ports.get('ext-in:msa-embedder')!.endDy).toBeGreaterThan(
+        ports.get('e-s-input-to-msa-emb')!.endDy
+      )
+      // Recycle comes from above template-embedder -> upper port; external template CIF -> lower port
+      expect(ports.get('e-recycle-to-template')!.endDy).toBeGreaterThan(
+        ports.get('ext-in:template-embedder')!.endDy
+      )
+    })
+
+    it('respects declarative portPriority and skipTargetPort metadata on generic edges', () => {
+      const bounds = new Map<string, EdgeRoutingBlockBounds>([
+        ['low-src', { position: [0, -5, 0], size: [2, 2, 2] }],
+        ['mid-src', { position: [0, 0, 0], size: [2, 2, 2] }],
+        ['high-src', { position: [0, 5, 0], size: [2, 2, 2] }],
+        ['dst', { position: [10, 0, 0], size: [2, 6, 2] }],
+      ])
+      const edges: DataFlowEdge[] = [
+        { id: 'e-top', from: 'low-src', to: 'dst', kind: 'forward', portPriority: 'top' },
+        { id: 'e-mid', from: 'mid-src', to: 'dst', kind: 'forward' },
+        { id: 'e-bot', from: 'high-src', to: 'dst', kind: 'forward', portPriority: 'bottom' },
+        { id: 'e-skip', from: 'high-src', to: 'dst', kind: 'recycle', skipTargetPort: true },
+      ]
+
+      const ports = computeEdgePortOffsets(edges, bounds)
+      expect(ports.get('e-top')!.endDy).toBeGreaterThan(ports.get('e-mid')!.endDy)
+      expect(ports.get('e-mid')!.endDy).toBeGreaterThan(ports.get('e-bot')!.endDy)
+      expect(ports.get('e-skip')!.endDy).toBe(0)
+    })
   })
 })

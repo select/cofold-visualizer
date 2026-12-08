@@ -725,3 +725,82 @@ export function createPlddtPlotTexture(isDark: boolean): THREE.CanvasTexture {
   texture.needsUpdate = true
   return texture
 }
+
+export function createAffinityPlotTexture(isDark: boolean): THREE.CanvasTexture {
+  const width = 512
+  const height = 360
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+
+  if (ctx) {
+    ctx.fillStyle = isDark ? '#0f172a' : '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+
+    const padX = 36
+    const barW = width - padX * 2
+
+    ctx.fillStyle = isDark ? '#e2e8f0' : '#0f172a'
+    ctx.font = '700 22px Inter, system-ui, sans-serif'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.fillText('Binding Affinity (Boltz-2)', padX, 24)
+
+    ctx.fillStyle = isDark ? '#94a3b8' : '#64748b'
+    ctx.font = '500 13px ui-monospace, monospace'
+    ctx.fillText('affinity.json · 2× Ensemble + MW^0.3 Cal.', padX, 54)
+
+    ctx.fillStyle = isDark ? '#cbd5e1' : '#334155'
+    ctx.font = '600 15px Inter, system-ui, sans-serif'
+    ctx.fillText('P(binder)', padX, 96)
+    ctx.textAlign = 'right'
+    ctx.fillStyle = '#10b981'
+    ctx.font = '700 18px ui-monospace, monospace'
+    ctx.fillText('0.91', padX + barW, 94)
+
+    ctx.fillStyle = isDark ? '#1e293b' : '#e2e8f0'
+    ctx.fillRect(padX, 124, barW, 24)
+    const pGrad = ctx.createLinearGradient(padX, 0, padX + barW, 0)
+    pGrad.addColorStop(0, '#059669')
+    pGrad.addColorStop(1, '#34d399')
+    ctx.fillStyle = pGrad
+    ctx.fillRect(padX, 124, barW * 0.91, 24)
+
+    ctx.textAlign = 'left'
+    ctx.fillStyle = isDark ? '#cbd5e1' : '#334155'
+    ctx.font = '600 15px Inter, system-ui, sans-serif'
+    ctx.fillText('log10(IC50 µM)', padX, 174)
+    ctx.textAlign = 'right'
+    ctx.fillStyle = '#0ea5e9'
+    ctx.font = '700 18px ui-monospace, monospace'
+    ctx.fillText('-1.42  (~38 nM)', padX + barW, 172)
+
+    ctx.fillStyle = isDark ? '#1e293b' : '#e2e8f0'
+    ctx.fillRect(padX, 202, barW, 24)
+    const icGrad = ctx.createLinearGradient(padX, 0, padX + barW, 0)
+    icGrad.addColorStop(0, '#0284c7')
+    icGrad.addColorStop(1, '#38bdf8')
+    ctx.fillStyle = icGrad
+    ctx.fillRect(padX, 202, barW * 0.78, 24)
+
+    ctx.strokeStyle = isDark ? '#334155' : '#cbd5e1'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(padX, 256)
+    ctx.lineTo(padX + barW, 256)
+    ctx.stroke()
+
+    ctx.textAlign = 'left'
+    ctx.fillStyle = isDark ? '#94a3b8' : '#475569'
+    ctx.font = '600 13px ui-monospace, monospace'
+    ctx.fillText('Model 1: -1.39   Model 2: -1.45', padX, 276)
+    ctx.fillText('ΔG ≈ -10.1 kcal/mol  ·  Top-ipTM pose', padX, 304)
+  }
+
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  texture.needsUpdate = true
+  return texture
+}

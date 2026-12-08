@@ -1,6 +1,6 @@
-import type { InputSourceId, InputSourceSpec } from '~/types/architecture'
+import type { InputSourceId, InputSourceSpec, KnownInputSourceId } from '~/types/architecture'
 
-export const INPUT_SOURCES: Record<InputSourceId, InputSourceSpec> = {
+export const INPUT_SOURCES: Record<KnownInputSourceId, InputSourceSpec> = {
   'dna-sequence': {
     id: 'dna-sequence',
     label: 'DNA Coding Sequence',
@@ -10,7 +10,7 @@ export const INPUT_SOURCES: Record<InputSourceId, InputSourceSpec> = {
     color: '#3b82f6',
     formatBadge: 'FASTA / Codons',
     description:
-      'OpenFold3 can either tokenize nucleic acid chains directly (A/C/G/T/U tokens) or ingest translated polypeptide chains encoded by coding DNA (3 nucleotides per amino acid codon).',
+      'All-atom co-folding models can either tokenize nucleic acid chains directly (A/C/G/T/U tokens) or ingest translated polypeptide chains encoded by coding DNA (3 nucleotides per amino acid codon).',
   },
   'protein-sequence': {
     id: 'protein-sequence',
@@ -87,7 +87,7 @@ export const INPUT_SOURCES: Record<InputSourceId, InputSourceSpec> = {
     color: '#14b8a6',
     formatBadge: '.cif / .m8',
     description:
-      "OpenFold3's data pipeline parses external template .cif structures (in either CIF Direct mode or Alignment-based mode with .sto/.a3m/.m8 alignments), extracts pseudo-β distograms and backbone N, Cα, C local-frame unit vectors, and passes those tensors into TemplateEmbedderAllAtom.",
+      'The data pipeline parses external template .cif structures (either directly or with .sto/.a3m/.m8 alignments), extracts pseudo-β distograms and backbone N, Cα, C local-frame unit vectors, and passes those tensors into the TemplateEmbedder.',
     references: [
       {
         label: 'OpenFold3 — Running Inference with Templates (How-To Guide)',
@@ -105,8 +105,8 @@ export const INPUT_SOURCES: Record<InputSourceId, InputSourceSpec> = {
   },
 }
 
-export function getInputSourceById(id: InputSourceId): InputSourceSpec {
-  return INPUT_SOURCES[id]
+export function getInputSourceById(id: InputSourceId): InputSourceSpec | null {
+  return (INPUT_SOURCES as Record<string, InputSourceSpec>)[id] ?? null
 }
 
 export interface CodonTranslation {

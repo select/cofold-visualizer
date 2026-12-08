@@ -14,6 +14,40 @@ export interface CameraFrameResult {
   target: [number, number, number]
 }
 
+const MAX_HORIZONTAL_FOV_RAD = (72 * Math.PI) / 180
+
+/**
+ * Computes vertical FOV (degrees) for a given viewport aspect ratio.
+ * Keeps standard 44°/46° framing on regular viewports, while capping horizontal FOV
+ * at ~72° on ultra-wide strips (e.g. stacked Compare viewports) to avoid fish-eye
+ * perspective skew at the left and right edges.
+ */
+export function computeFovForAspect(aspect: number): number {
+  const safeAspect = Math.max(0.25, Number.isFinite(aspect) ? aspect : 1.6)
+  if (safeAspect < 1.1) return 46
+  const maxTanHalfH = Math.tan(MAX_HORIZONTAL_FOV_RAD / 2)
+  const vFovDeg = (2 * Math.atan(maxTanHalfH / safeAspect) * 180) / Math.PI
+  return Math.max(10, Math.min(44, vFovDeg))
+}
+
+/**
+ * Determines whether an external-output plate driven by a block should be unioned
+ * into the camera framing box. Overview always includes all external outputs;
+ * focused steps only include directly adjacent output plates so long-range
+ * connections (e.g. diffusion coords → far-right CIF output) do not zoom out
+ * across unrelated intermediate stages.
+ */
+
+export function shouldIncludeExternalOutputInFrame(
+  blockPlateIndex: number,
+  outputPlateIndex: number,
+  isOverview: boolean
+): boolean {
+  if (isOverview) return true
+  if (blockPlateIndex < 0 || outputPlateIndex < 0) return false
+  return Math.abs(outputPlateIndex - blockPlateIndex) <= 1
+}
+
 type Vec3 = [number, number, number]
 
 const DEFAULT_VIEW_DIR: Vec3 = [0.08, 0.22, 0.97]

@@ -36,6 +36,17 @@ const subcomponent = computed<SubcomponentMeta | null>(() => store.selectedSubco
 const inputSource = computed<InputSourceSpec | null>(() => store.selectedInputSource)
 const outputSpec = computed<OutputSpec | null>(() => store.selectedOutput)
 
+const activeModelRepoFiles = computed<string[]>(() => {
+  const files = new Set<string>()
+  for (const b of store.activeModel.blocks) {
+    if (b.codeRef?.file) files.add(b.codeRef.file)
+  }
+  for (const s of store.activeModel.steps) {
+    if (s.codeRef?.file) files.add(s.codeRef.file)
+  }
+  return [...files]
+})
+
 const subcomponentParentBlock = computed<TensorBlock3D | null>(() => {
   if (!subcomponent.value) return null
   return blockById.value.get(subcomponent.value.blockId) ?? block.value
@@ -455,6 +466,7 @@ watch(
             v-if="subcomponentCodeRef?.snippet?.length"
             class="!mt-5"
             :code-ref="subcomponentCodeRef"
+            :repo-files="activeModelRepoFiles"
           />
 
           <!-- Shared conceptual explanation -->
@@ -698,6 +710,7 @@ watch(
             v-if="block.codeRef?.snippet?.length"
             class="!mt-4"
             :code-ref="block.codeRef"
+            :repo-files="activeModelRepoFiles"
           />
 
           <p class="mt-6 text-[16px] leading-[1.7] text-n-text">

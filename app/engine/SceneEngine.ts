@@ -12,12 +12,17 @@ import type {
   TensorBlock3D,
   WalkthroughStep,
 } from '~/types/architecture'
-import { computeCameraFrameForBox } from './cameraFraming'
+import {
+  computeCameraFrameForBox,
+  computeFovForAspect,
+  shouldIncludeExternalOutputInFrame,
+} from './cameraFraming'
 import { buildCifComplex, type CifComplexResult } from './cifRibbon'
 import {
   buildMonotonicEdgeCurve,
   computeEdgePortOffsets,
   type EdgeRoutingBlockBounds,
+  type ExternalPortConnection,
 } from '~/engine/edgeRouting'
 import { buildInPlaceDetailedBlock, type DetailedBlockVisual } from './InPlaceDetailBuilder'
 import { computeStageLayout, type ComputedStagePlate, type StageLayoutResult } from './stageLayout'
@@ -49,67 +54,12 @@ import {
   createEdgeLabelSprite,
   createLabelSprite,
   createMsaAlignmentTexture,
+  createAffinityPlotTexture,
   createPlddtPlotTexture,
   createRecycleLoopBadgeSprite,
   createStageHeaderTexture,
   createTensorMatrixTexture,
 } from './textures'
-
-const BOTTOM_LABEL_BLOCK_IDS = new Set([
-  'ref-conformers',
-  'atom-attn-encoder-init',
-  'z-init',
-  'template-embedder',
-  'pairformer-pair',
-  'atom-attn-encoder-diff',
-  'atom-attn-decoder',
-])
-
-const OVERVIEW_WAVE_PHASE: Record<string, number> = {
-  'input-features': 0.13,
-  'ref-conformers': 0.13,
-  'atom-attn-encoder-init': 0.175,
-  's-input': 0.175,
-  's-init': 0.22,
-  'z-init': 0.22,
-  'trunk-recycle-gate': 0.26,
-  'template-embedder': 0.31,
-  'msa-embedder': 0.31,
-  'msa-stack': 0.33,
-  'pairformer-single': 0.46,
-  'pairformer-pair': 0.46,
-  'diffusion-conditioning': 0.68,
-  'atom-attn-encoder-diff': 0.73,
-  'diffusion-transformer': 0.78,
-  'atom-attn-decoder': 0.83,
-  'denoised-coords': 0.86,
-  'aux-pairformer': 0.89,
-  'confidence-outputs': 0.93,
-}
-
-const TRUNK_LOOP_BLOCK_PHASE: Record<string, number> = {
-  'trunk-recycle-gate': 0.1,
-  'template-embedder': 0.28,
-  'msa-embedder': 0.28,
-  'msa-stack': 0.32,
-  'pairformer-single': 0.52,
-  'pairformer-pair': 0.52,
-}
-
-const TRUNK_BLOCK_IDS = new Set([
-  'input-features',
-  'ref-conformers',
-  'atom-attn-encoder-init',
-  's-input',
-  's-init',
-  'z-init',
-  'trunk-recycle-gate',
-  'template-embedder',
-  'msa-embedder',
-  'msa-stack',
-  'pairformer-pair',
-  'pairformer-single',
-])
 
 export interface SceneEngineCallbacks {
   onSelectBlock?: (blockId: string | null) => void
@@ -196,6 +146,8 @@ export class SceneEngine {
   private hoveredOutputId: OutputId | null = null
   private docsOpen = true
   private hoveredSliceBlockId: string | null = null
+  private hoveredPairformerSliceIdx: number | null = null
+  private hoveredDiffusionSliceIdx: number | null = null
   private focusBlockIds = new Set<string>()
   private highlightEdgeIds = new Set<string>()
   private recyclePulseBoost = 0
@@ -238,6 +190,8 @@ export class SceneEngine {
       docFrameLine: THREE.LineSegments
       materials: THREE.Material[]
       phase: number
+      visualKind: string
+      plateId: string
       arrow: {
         ribbonMesh: THREE.Mesh
         outlineLine: THREE.Line
@@ -283,6 +237,7 @@ export class SceneEngine {
       plateId?: string
       localGlyphCenterX?: number
       phase: number
+      cyclePhase?: number
     }
   >()
 
@@ -322,7 +277,13 @@ export class SceneEngine {
     container.appendChild(this.renderer.domElement)
 
     this.scene = new THREE.Scene()
-    this.camera = new THREE.PerspectiveCamera(44, width / height, 0.2, 600)
+    const initialAspect = width / height
+    this.camera = new THREE.PerspectiveCamera(
+      computeFovForAspect(initialAspect),
+      initialAspect,
+      0.2,
+      1200
+    )
     this.applyAspectFraming()
     this.camera.position.copy(this.desiredCamPos)
 
@@ -331,7 +292,7 @@ export class SceneEngine {
     this.controls.dampingFactor = 0.28
     this.controls.zoomToCursor = true
     this.controls.minDistance = 4
-    this.controls.maxDistance = 320
+    this.controls.maxDistance = 640
     this.controls.maxPolarAngle = Math.PI * 0.85
     this.controls.target.copy(this.desiredTarget)
     this.controls.addEventListener('start', this.handleControlsStart)
@@ -449,7 +410,7 @@ export class SceneEngine {
 
     const initialLayout = computeStageLayout({
       model,
-      centerX: model.id === 'openfold3' ? 13.5 : 0,
+      centerX: model.sceneCenterX ?? 0,
     })
     this.currentLayout = initialLayout
     this.gridHelper.position.x = (initialLayout.totalMinX + initialLayout.totalMaxX) / 2
@@ -479,17 +440,17 @@ export class SceneEngine {
       }
     }
 
-    if (model.edges.some(e => e.kind === 'recycle')) {
-      this.buildRecycleLoopBadge('10x loop')
+    if (model.recycleConfig || model.edges.some(e => e.kind === 'recycle')) {
+      this.recycleCycle = model.recycleConfig?.defaultCycle ?? 4
+      this.recycleCycleScrubbed = false
+      this.buildRecycleLoopBadge(model.recycleConfig?.badgeLabel ?? '10x loop')
     }
 
-    const outputIds = new Set(
-      initialLayout.plates
-        .filter(p => p.kind === 'external-output' && p.outputId)
-        .map(p => p.outputId!)
+    const outputPlates = initialLayout.plates.filter(
+      p => p.kind === 'external-output' && p.outputId
     )
-    if (outputIds.size > 0) {
-      this.buildOutputVisual(outputIds)
+    if (outputPlates.length > 0) {
+      this.buildOutputVisual(outputPlates)
     }
     if (this.expandedBlockIds.size > 0) {
       this.applyExpandedLayout()
@@ -738,19 +699,16 @@ export class SceneEngine {
     this.disposableMaterials.push(compactLabelSprite.material)
     compactLabelSprite.visible = false
 
-    if (BOTTOM_LABEL_BLOCK_IDS.has(block.id)) {
-      const labelExtraY = block.id === 'pairformer-pair' ? 1.05 : 0.95
-      labelSprite.position.set(
-        0,
-        -sy / 2 - labelExtraY,
-        block.id === 'pairformer-pair' ? sz / 2 + 0.5 : 0
-      )
-      compactLabelSprite.position.copy(labelSprite.position)
+    const placement = block.labelPlacement ?? 'top'
+    if (block.labelOffset) {
+      const [ox, oy, oz] = block.labelOffset
+      labelSprite.position.set(ox, placement === 'bottom' ? -sy / 2 - oy : sy / 2 + oy, oz)
+    } else if (placement === 'bottom') {
+      labelSprite.position.set(0, -sy / 2 - 0.95, 0)
     } else {
-      const labelExtraY = block.id === 'denoised-coords' ? 1.2 : 0.9
-      labelSprite.position.set(0, sy / 2 + labelExtraY, 0)
-      compactLabelSprite.position.copy(labelSprite.position)
+      labelSprite.position.set(0, sy / 2 + 0.9, 0)
     }
+    compactLabelSprite.position.copy(labelSprite.position)
     group.add(labelSprite)
     group.add(compactLabelSprite)
 
@@ -774,14 +732,9 @@ export class SceneEngine {
     })
 
     let externalInputGroup: THREE.Group | null = null
-    if (
-      block.id === 'input-features' ||
-      block.id === 'ref-conformers' ||
-      block.id === 'msa-embedder' ||
-      block.id === 'template-embedder'
-    ) {
+    if (block.externalInputs) {
       externalInputGroup = new THREE.Group()
-      this.buildInputSourceVisual(block.id, sx, sy, sz, externalInputGroup, simplifiedGroup)
+      this.buildInputSourceVisual(block, sx, sy, sz, externalInputGroup, simplifiedGroup)
       group.add(externalInputGroup)
     }
 
@@ -863,7 +816,7 @@ export class SceneEngine {
       activeSizes,
       activeZBounds,
       expandedBlockIds: this.expandedBlockIds,
-      centerX: this.currentModel.id === 'openfold3' ? 13.5 : 0,
+      centerX: this.currentModel.sceneCenterX ?? 0,
       anchor,
     })
     this.currentLayout = layout
@@ -889,7 +842,7 @@ export class SceneEngine {
     this.syncStageFloorPlatesAndOutput()
   }
 
-  private buildOutputVisual(outputIds: ReadonlySet<OutputId>) {
+  private buildOutputVisual(outputPlates: readonly ComputedStagePlate[]) {
     const extBorderColor = this.isDark ? '#fb923c' : '#ea580c'
     const extArrowColor = this.isDark ? 0xfb923c : 0xea580c
 
@@ -940,159 +893,208 @@ export class SceneEngine {
       this.externalLabelSprites.push(label)
     }
 
-    // 1. External Output: Predicted 3D Protein Structure (.cif) after SampleDiffusion
-    if (outputIds.has('cif-structure')) {
-      const group = new THREE.Group()
-      group.position.set(37.6, 0, 1.6)
-      this.modelGroup.add(group)
+    for (const plate of outputPlates) {
+      const plateEntries = [
+        ...(plate.outputId
+          ? [
+              {
+                outputId: plate.outputId,
+                outputVisualKind: plate.outputVisualKind,
+                sourceBlockIds: plate.sourceBlockIds,
+              },
+            ]
+          : []),
+        ...(plate.secondaryOutputs ?? []),
+      ]
+      for (const entry of plateEntries) {
+        const outputId = entry.outputId
+        const visualKind =
+          entry.outputVisualKind ??
+          (outputId === 'cif-structure'
+            ? 'cif-structure'
+            : outputId === 'confidence-scores'
+              ? 'confidence-scores'
+              : outputId === 'affinity-scores'
+                ? 'affinity-scores'
+                : 'generic')
 
-      const materials: Array<THREE.MeshStandardMaterial | THREE.LineBasicMaterial> = []
-      const frameGeo = new THREE.BoxGeometry(6.2, 5.8, 5.4)
-      const frameEdges = new THREE.EdgesGeometry(frameGeo)
-      this.disposableGeometries.push(frameGeo, frameEdges)
+        if (visualKind === 'cif-structure') {
+          const group = new THREE.Group()
+          group.position.set(plate.cx, 0, plate.cz)
+          this.modelGroup.add(group)
 
-      const frameMat = new THREE.LineBasicMaterial({
-        color: extArrowColor,
-        transparent: true,
-        opacity: 0.55,
-      })
-      materials.push(frameMat)
-      this.disposableMaterials.push(frameMat)
-      const frameWire = new THREE.LineSegments(frameEdges, frameMat)
-      group.add(frameWire)
+          const materials: Array<THREE.MeshStandardMaterial | THREE.LineBasicMaterial> = []
+          const frameGeo = new THREE.BoxGeometry(6.2, 5.8, 5.4)
+          const frameEdges = new THREE.EdgesGeometry(frameGeo)
+          this.disposableGeometries.push(frameGeo, frameEdges)
 
-      const docFrameMat = new THREE.LineBasicMaterial({
-        color: extArrowColor,
-        transparent: true,
-        opacity: 0.9,
-      })
-      this.disposableMaterials.push(docFrameMat)
-      const docFrameLine = new THREE.LineSegments(frameEdges, docFrameMat)
-      docFrameLine.scale.set(1.024, 1.024, 1.024)
-      docFrameLine.visible = false
-      group.add(docFrameLine)
+          const frameMat = new THREE.LineBasicMaterial({
+            color: extArrowColor,
+            transparent: true,
+            opacity: 0.55,
+          })
+          materials.push(frameMat)
+          this.disposableMaterials.push(frameMat)
+          const frameWire = new THREE.LineSegments(frameEdges, frameMat)
+          group.add(frameWire)
 
-      // Real 3D protein ribbon + bound ligand (7BEA PD-L1 dimer + TK2 inhibitor) inside the frame
-      const cifComplex = buildCifComplex(sampleCifText, {
-        maxXY: 5.5,
-        maxZ: 5.0,
-        isDark: this.isDark,
-      })
-      this.cifComplexGeometries = [...cifComplex.geometries]
-      this.cifComplexMaterials = [...cifComplex.materials]
-      this.disposableGeometries.push(...cifComplex.geometries)
-      materials.push(...cifComplex.materials)
-      this.disposableMaterials.push(...cifComplex.materials)
-      group.add(cifComplex.complexGroup)
-      this.cifComplexGroup = cifComplex.complexGroup
+          const docFrameMat = new THREE.LineBasicMaterial({
+            color: extArrowColor,
+            transparent: true,
+            opacity: 0.9,
+          })
+          this.disposableMaterials.push(docFrameMat)
+          const docFrameLine = new THREE.LineSegments(frameEdges, docFrameMat)
+          docFrameLine.scale.set(1.024, 1.024, 1.024)
+          docFrameLine.visible = false
+          group.add(docFrameLine)
 
-      const hitGeo = new THREE.BoxGeometry(6.6, 6.2, 5.8)
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false })
-      this.disposableGeometries.push(hitGeo)
-      this.disposableMaterials.push(hitMat)
-      const hitMesh = new THREE.Mesh(hitGeo, hitMat)
-      hitMesh.userData = { outputId: 'cif-structure' }
-      group.add(hitMesh)
-      this.hitTargets.push(hitMesh)
+          const cifComplex = buildCifComplex(sampleCifText, {
+            maxXY: 5.5,
+            maxZ: 5.0,
+            isDark: this.isDark,
+          })
+          this.cifComplexGeometries = [...cifComplex.geometries]
+          this.cifComplexMaterials = [...cifComplex.materials]
+          this.disposableGeometries.push(...cifComplex.geometries)
+          materials.push(...cifComplex.materials)
+          this.disposableMaterials.push(...cifComplex.materials)
+          group.add(cifComplex.complexGroup)
+          this.cifComplexGroup = cifComplex.complexGroup
 
-      addOutputLabel('3D Structure (.cif)', 'All-atom coordinates', group, 3.8)
+          const hitGeo = new THREE.BoxGeometry(6.6, 6.2, 5.8)
+          const hitMat = new THREE.MeshBasicMaterial({ visible: false })
+          this.disposableGeometries.push(hitGeo)
+          this.disposableMaterials.push(hitMat)
+          const hitMesh = new THREE.Mesh(hitGeo, hitMat)
+          hitMesh.userData = { outputId }
+          group.add(hitMesh)
+          this.hitTargets.push(hitMesh)
 
-      const arrow = makeArrow(new THREE.Vector3(33.5, 0, 0), new THREE.Vector3(34.4, 0, 1.6))
-      const extraArrow = makeArrow(new THREE.Vector3(57.8, 0, 0), new THREE.Vector3(60.4, 0, 1.6))
-      materials.forEach(m => {
-        m.userData.baseOpacity = m.opacity
-      })
-      this.externalOutputVisuals.set('cif-structure', {
-        group,
-        docFrameLine,
-        materials,
-        phase: 0.97,
-        arrow,
-        extraArrow,
-      })
-    }
+          addOutputLabel('3D Structure (.cif)', 'All-atom coordinates', group, 3.8)
 
-    // 2. External Output: Confidence Score Plot (pLDDT / PAE) after Confidence Heads
-    if (outputIds.has('confidence-scores')) {
-      const group = new THREE.Group()
-      group.position.set(54.4, 0, 0)
-      this.modelGroup.add(group)
+          const arrow = makeArrow(new THREE.Vector3(33.5, 0, 0), new THREE.Vector3(34.4, 0, 1.6))
+          const extraArrow = plate.extraSourceBlockIds?.length
+            ? makeArrow(new THREE.Vector3(57.8, 0, 0), new THREE.Vector3(60.4, 0, 1.6))
+            : null
+          materials.forEach(m => {
+            m.userData.baseOpacity = m.opacity
+          })
+          this.externalOutputVisuals.set(outputId, {
+            group,
+            docFrameLine,
+            materials,
+            phase: plate.phase,
+            visualKind,
+            plateId: plate.id,
+            arrow,
+            extraArrow,
+          })
+        } else {
+          const group = new THREE.Group()
+          group.position.set(plate.cx, 0, plate.cz)
+          this.modelGroup.add(group)
 
-      const materials: THREE.Material[] = []
-      const plotTex = createPlddtPlotTexture(this.isDark)
-      this.disposableTextures.push(plotTex)
+          const materials: THREE.Material[] = []
+          const cardGeo = new THREE.BoxGeometry(3.2, 2.3, 0.06)
+          const cardEdges = new THREE.EdgesGeometry(cardGeo)
+          this.disposableGeometries.push(cardGeo, cardEdges)
 
-      const cardGeo = new THREE.BoxGeometry(3.2, 2.3, 0.06)
-      const cardEdges = new THREE.EdgesGeometry(cardGeo)
-      this.disposableGeometries.push(cardGeo, cardEdges)
+          const sideMat = new THREE.MeshBasicMaterial({
+            color: this.isDark ? 0x1e293b : 0xffffff,
+            transparent: true,
+            opacity: 0.98,
+            toneMapped: false,
+          })
+          let frontMat: THREE.MeshBasicMaterial
+          if (visualKind === 'confidence-scores' || visualKind === 'affinity-scores') {
+            const plotTex =
+              visualKind === 'affinity-scores'
+                ? createAffinityPlotTexture(this.isDark)
+                : createPlddtPlotTexture(this.isDark)
+            this.disposableTextures.push(plotTex)
+            frontMat = new THREE.MeshBasicMaterial({
+              map: plotTex,
+              color: 0xffffff,
+              transparent: true,
+              opacity: 1.0,
+              toneMapped: false,
+            })
+          } else {
+            frontMat = new THREE.MeshBasicMaterial({
+              color: this.isDark ? 0x334155 : 0xf8fafc,
+              transparent: true,
+              opacity: 0.95,
+              toneMapped: false,
+            })
+          }
+          materials.push(sideMat, frontMat)
+          this.disposableMaterials.push(sideMat, frontMat)
+          const cardMesh = new THREE.Mesh(cardGeo, [
+            sideMat,
+            sideMat,
+            sideMat,
+            sideMat,
+            frontMat,
+            frontMat,
+          ])
+          group.add(cardMesh)
 
-      const sideMat = new THREE.MeshBasicMaterial({
-        color: this.isDark ? 0x1e293b : 0xffffff,
-        transparent: true,
-        opacity: 0.98,
-        toneMapped: false,
-      })
-      const frontMat = new THREE.MeshBasicMaterial({
-        map: plotTex,
-        color: 0xffffff,
-        transparent: true,
-        opacity: 1.0,
-        toneMapped: false,
-      })
-      materials.push(sideMat, frontMat)
-      this.disposableMaterials.push(sideMat, frontMat)
-      const cardMesh = new THREE.Mesh(cardGeo, [
-        sideMat,
-        sideMat,
-        sideMat,
-        sideMat,
-        frontMat,
-        frontMat,
-      ])
-      group.add(cardMesh)
+          const edgeMat = new THREE.LineBasicMaterial({
+            color: extArrowColor,
+            transparent: true,
+            opacity: 0.72,
+          })
+          materials.push(edgeMat)
+          this.disposableMaterials.push(edgeMat)
+          cardMesh.add(new THREE.LineSegments(cardEdges, edgeMat))
 
-      const edgeMat = new THREE.LineBasicMaterial({
-        color: extArrowColor,
-        transparent: true,
-        opacity: 0.72,
-      })
-      materials.push(edgeMat)
-      this.disposableMaterials.push(edgeMat)
-      cardMesh.add(new THREE.LineSegments(cardEdges, edgeMat))
+          const docFrameMat = new THREE.LineBasicMaterial({
+            color: extArrowColor,
+            transparent: true,
+            opacity: 0.9,
+          })
+          this.disposableMaterials.push(docFrameMat)
+          const docFrameLine = new THREE.LineSegments(cardEdges, docFrameMat)
+          docFrameLine.scale.set(1.024, 1.024, 1.05)
+          docFrameLine.visible = false
+          cardMesh.add(docFrameLine)
 
-      const docFrameMat = new THREE.LineBasicMaterial({
-        color: extArrowColor,
-        transparent: true,
-        opacity: 0.9,
-      })
-      this.disposableMaterials.push(docFrameMat)
-      const docFrameLine = new THREE.LineSegments(cardEdges, docFrameMat)
-      docFrameLine.scale.set(1.024, 1.024, 1.05)
-      docFrameLine.visible = false
-      cardMesh.add(docFrameLine)
+          const hitGeo = new THREE.BoxGeometry(3.6, 2.8, 1.0)
+          const hitMat = new THREE.MeshBasicMaterial({ visible: false })
+          this.disposableGeometries.push(hitGeo)
+          this.disposableMaterials.push(hitMat)
+          const hitMesh = new THREE.Mesh(hitGeo, hitMat)
+          hitMesh.userData = { outputId }
+          group.add(hitMesh)
+          this.hitTargets.push(hitMesh)
 
-      const hitGeo = new THREE.BoxGeometry(3.6, 2.8, 1.0)
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false })
-      this.disposableGeometries.push(hitGeo)
-      this.disposableMaterials.push(hitMat)
-      const hitMesh = new THREE.Mesh(hitGeo, hitMat)
-      hitMesh.userData = { outputId: 'confidence-scores' }
-      group.add(hitMesh)
-      this.hitTargets.push(hitMesh)
+          if (visualKind === 'confidence-scores') {
+            addOutputLabel('pLDDT / PAE Scores', 'Confidence metrics (.json)', group, 1.95)
+          } else if (visualKind === 'affinity-scores') {
+            addOutputLabel('Binding Affinity', 'IC50 & P(binder) (.json)', group, 1.95)
+          } else {
+            addOutputLabel(plate.title, 'Model Output', group, 1.95)
+          }
 
-      addOutputLabel('pLDDT / PAE Scores', 'Confidence metrics (.json)', group, 1.95)
-
-      const arrow = makeArrow(new THREE.Vector3(50.2, 0, 0), new THREE.Vector3(52.7, 0, 0))
-      materials.forEach(m => {
-        m.userData.baseOpacity = m.opacity
-      })
-      this.externalOutputVisuals.set('confidence-scores', {
-        group,
-        docFrameLine,
-        materials,
-        phase: 0.94,
-        arrow,
-      })
+          const arrow = makeArrow(
+            new THREE.Vector3(plate.cx - 4.2, 0, plate.cz),
+            new THREE.Vector3(plate.cx - 1.75, 0, plate.cz)
+          )
+          materials.forEach(m => {
+            m.userData.baseOpacity = m.opacity
+          })
+          this.externalOutputVisuals.set(outputId, {
+            group,
+            docFrameLine,
+            materials,
+            phase: plate.phase,
+            visualKind,
+            plateId: plate.id,
+            arrow,
+          })
+        }
+      }
     }
   }
 
@@ -1133,9 +1135,10 @@ export class SceneEngine {
             ext.connectorArrow.startLocalY ?? 0,
             0
           )
+          const extPort = this.currentEdgePortOffsets.get(`ext-in:${blockId}`)
           const end = new THREE.Vector3(
             -activeSx / 2 - 0.12 - groupShiftX,
-            ext.connectorArrow.endLocalY ?? 0,
+            extPort ? extPort.endDy : (ext.connectorArrow.endLocalY ?? 0),
             0
           )
           const pts = SceneEngine.sampleEaseInOutCubic(start, end, 16)
@@ -1164,113 +1167,134 @@ export class SceneEngine {
       }
     }
 
-    const confOutPlate = this.currentLayout.plates.find(
-      p => p.kind === 'external-output' && p.outputId === 'confidence-scores'
+    const outputPlates = this.currentLayout.plates.filter(
+      p => p.kind === 'external-output' && p.outputId
     )
-    const cifOutPlate = this.currentLayout.plates.find(
-      p => p.kind === 'external-output' && p.outputId === 'cif-structure'
-    )
+    for (const plate of outputPlates) {
+      const plateEntries = [
+        ...(plate.outputId
+          ? [
+              {
+                outputId: plate.outputId,
+                sourceBlockIds: plate.sourceBlockIds,
+              },
+            ]
+          : []),
+        ...(plate.secondaryOutputs ?? []),
+      ]
+      const stackCount = plateEntries.length
+      for (let stackIdx = 0; stackIdx < stackCount; stackIdx++) {
+        const entry = plateEntries[stackIdx]!
+        const outVis = this.externalOutputVisuals.get(entry.outputId)
+        const sourceId = entry.sourceBlockIds?.[0]
+        const v = sourceId ? this.blockVisuals.get(sourceId) : undefined
+        if (!outVis || !v) continue
 
-    if (confOutPlate) {
-      const confOut = this.externalOutputVisuals.get('confidence-scores')
-      const confSourceId = confOutPlate.sourceBlockIds?.[0] ?? 'confidence-outputs'
-      const v = this.blockVisuals.get(confSourceId)
-      if (confOut && v) {
-        const [activeSx] = this.getActiveBlockSize(v)
-        const rightX = v.group.position.x + activeSx / 2
-        const cx = confOutPlate.cx
-        const cz = confOutPlate.cz
-        confOut.group.position.set(cx, 0, cz)
-        if (confOut.arrow) {
-          const start = new THREE.Vector3(rightX + 0.12, v.group.position.y, v.group.position.z)
-          const end = new THREE.Vector3(cx - 1.75, 0, cz)
-          const mid = start.clone().lerp(end, 0.5)
-          const curve = new THREE.CatmullRomCurve3([start, mid, end])
-          const shaftWidth = 0.42
-          const headWidth = shaftWidth * 1.85
-          const headLength = Math.min(0.82, start.distanceTo(end) * 0.45)
-          const { ribbonGeo, outlineGeo } = this.buildRibbonArrowGeometries(
-            curve,
-            shaftWidth,
-            headWidth,
-            headLength,
-            24,
-            true
-          )
-          confOut.arrow.ribbonMesh.geometry.dispose()
-          confOut.arrow.outlineLine.geometry.dispose()
-          confOut.arrow.ribbonMesh.geometry = ribbonGeo
-          confOut.arrow.outlineLine.geometry = outlineGeo
-        }
-      }
-    }
-
-    if (cifOutPlate) {
-      const cifOut = this.externalOutputVisuals.get('cif-structure')
-      const cifSourceId = cifOutPlate.sourceBlockIds?.[0] ?? 'denoised-coords'
-      const v = this.blockVisuals.get(cifSourceId)
-      if (cifOut && v) {
         const [activeSx, activeSy] = this.getActiveBlockSize(v)
-        const denoisedRight = v.group.position.x + activeSx / 2
-        const cx = cifOutPlate.cx
-        const cz = cifOutPlate.cz
-        const centerY = v.group.position.y
-        cifOut.group.position.set(cx, centerY, cz)
-        if (cifOut.arrow) {
-          const start = new THREE.Vector3(
-            denoisedRight + 0.12,
-            centerY - activeSy * 0.12,
-            v.group.position.z
-          )
-          const end = new THREE.Vector3(cx - 3.2, centerY - 0.65, cz)
-          const arcZ = Math.max(4.8, cifOutPlate.zFront - 0.8)
-          const midA = new THREE.Vector3(
-            THREE.MathUtils.lerp(start.x, end.x, 0.3),
-            centerY - 2.3,
-            arcZ
-          )
-          const midB = new THREE.Vector3(
-            THREE.MathUtils.lerp(start.x, end.x, 0.72),
-            centerY - 2.3,
-            arcZ
-          )
-          const curve = new THREE.CatmullRomCurve3([start, midA, midB, end])
-          const shaftWidth = 0.42
-          const headWidth = shaftWidth * 1.85
-          const headLength = Math.min(0.82, start.distanceTo(end) * 0.45)
-          const { ribbonGeo, outlineGeo } = this.buildRibbonArrowGeometries(
-            curve,
-            shaftWidth,
-            headWidth,
-            headLength,
-            32,
-            true
-          )
-          cifOut.arrow.ribbonMesh.geometry.dispose()
-          cifOut.arrow.outlineLine.geometry.dispose()
-          cifOut.arrow.ribbonMesh.geometry = ribbonGeo
-          cifOut.arrow.outlineLine.geometry = outlineGeo
-        }
-        if (cifOut.extraArrow && confOutPlate) {
-          const start = new THREE.Vector3(confOutPlate.cx + 1.75, 0, confOutPlate.cz)
-          const end = new THREE.Vector3(cx - 3.2, centerY + 0.65, cz)
-          const mid = start.clone().lerp(end, 0.5)
-          const curve = new THREE.CatmullRomCurve3([start, mid, end])
-          const shaftWidth = 0.42
-          const headWidth = shaftWidth * 1.85
-          const headLength = Math.min(0.82, start.distanceTo(end) * 0.45)
-          const { ribbonGeo, outlineGeo } = this.buildRibbonArrowGeometries(
-            curve,
-            shaftWidth,
-            headWidth,
-            headLength,
-            24,
-            true
-          )
-          cifOut.extraArrow.ribbonMesh.geometry.dispose()
-          cifOut.extraArrow.outlineLine.geometry.dispose()
-          cifOut.extraArrow.ribbonMesh.geometry = ribbonGeo
-          cifOut.extraArrow.outlineLine.geometry = outlineGeo
+        const cx = plate.cx
+        const cz = plate.cz
+
+        if (outVis.visualKind === 'cif-structure') {
+          const rightX = v.group.position.x + activeSx / 2
+          const centerY = v.group.position.y
+          outVis.group.position.set(cx, centerY, cz)
+          if (outVis.arrow) {
+            const start = new THREE.Vector3(
+              rightX + 0.12,
+              centerY - activeSy * 0.32,
+              v.group.position.z
+            )
+            const end = new THREE.Vector3(cx - 3.2, centerY - 0.65, cz)
+            const arcZ = Math.max(4.8, plate.zFront - 0.8)
+            let underpassY = centerY - 2.3
+            for (const [, bv] of this.blockVisuals) {
+              const bx = bv.group.position.x
+              if (bx > start.x + 0.5 && bx < end.x - 0.5) {
+                const [, bSy] = this.getActiveBlockSize(bv)
+                underpassY = Math.min(underpassY, bv.group.position.y - bSy / 2 - 1.45)
+              }
+            }
+            const midA = new THREE.Vector3(
+              THREE.MathUtils.lerp(start.x, end.x, 0.28),
+              underpassY,
+              arcZ
+            )
+            const midB = new THREE.Vector3(
+              THREE.MathUtils.lerp(start.x, end.x, 0.72),
+              underpassY,
+              arcZ
+            )
+            const curve = new THREE.CatmullRomCurve3([start, midA, midB, end], false, 'centripetal')
+            const shaftWidth = 0.42
+            const headWidth = shaftWidth * 1.85
+            const headLength = Math.min(0.82, start.distanceTo(end) * 0.45)
+            const { ribbonGeo, outlineGeo } = this.buildRibbonArrowGeometries(
+              curve,
+              shaftWidth,
+              headWidth,
+              headLength,
+              48,
+              true
+            )
+            outVis.arrow.ribbonMesh.geometry.dispose()
+            outVis.arrow.outlineLine.geometry.dispose()
+            outVis.arrow.ribbonMesh.geometry = ribbonGeo
+            outVis.arrow.outlineLine.geometry = outlineGeo
+          }
+          const extraSourceId = plate.extraSourceBlockIds?.[0]
+          const extraPlate = extraSourceId
+            ? outputPlates.find(p => p.sourceBlockIds?.includes(extraSourceId))
+            : undefined
+          if (outVis.extraArrow && extraPlate) {
+            const extraVis = extraPlate.outputId
+              ? this.externalOutputVisuals.get(extraPlate.outputId)
+              : undefined
+            const extraY = extraVis?.group.position.y ?? 0
+            const start = new THREE.Vector3(extraPlate.cx + 1.75, extraY, extraPlate.cz)
+            const end = new THREE.Vector3(cx - 3.2, centerY + 0.65, cz)
+            const mid = start.clone().lerp(end, 0.5)
+            const curve = new THREE.CatmullRomCurve3([start, mid, end])
+            const shaftWidth = 0.42
+            const headWidth = shaftWidth * 1.85
+            const headLength = Math.min(0.82, start.distanceTo(end) * 0.45)
+            const { ribbonGeo, outlineGeo } = this.buildRibbonArrowGeometries(
+              curve,
+              shaftWidth,
+              headWidth,
+              headLength,
+              24,
+              true
+            )
+            outVis.extraArrow.ribbonMesh.geometry.dispose()
+            outVis.extraArrow.outlineLine.geometry.dispose()
+            outVis.extraArrow.ribbonMesh.geometry = ribbonGeo
+            outVis.extraArrow.outlineLine.geometry = outlineGeo
+          }
+        } else {
+          const rightX = v.group.position.x + activeSx / 2
+          const cardY = stackCount > 1 ? ((stackCount - 1) / 2 - stackIdx) * 4.3 : 0
+          outVis.group.position.set(cx, cardY, cz)
+          if (outVis.arrow) {
+            const start = new THREE.Vector3(rightX + 0.12, v.group.position.y, v.group.position.z)
+            const end = new THREE.Vector3(cx - 1.75, cardY, cz)
+            const mid = start.clone().lerp(end, 0.5)
+            const curve = new THREE.CatmullRomCurve3([start, mid, end])
+            const shaftWidth = 0.42
+            const headWidth = shaftWidth * 1.85
+            const headLength = Math.min(0.82, start.distanceTo(end) * 0.45)
+            const { ribbonGeo, outlineGeo } = this.buildRibbonArrowGeometries(
+              curve,
+              shaftWidth,
+              headWidth,
+              headLength,
+              24,
+              true
+            )
+            outVis.arrow.ribbonMesh.geometry.dispose()
+            outVis.arrow.outlineLine.geometry.dispose()
+            outVis.arrow.ribbonMesh.geometry = ribbonGeo
+            outVis.arrow.outlineLine.geometry = outlineGeo
+          }
         }
       }
     }
@@ -1280,7 +1304,7 @@ export class SceneEngine {
     if (!this.currentModel) return
     const edgePorts = this.computeEdgePortOffsets(this.currentModel.edges)
     for (const ev of this.edgeVisuals) {
-      if (ev.spec.id === 'e-pf-pair-to-single') continue
+      if (ev.spec.dynamicSliceLink) continue
       const fromBlock = this.blockVisuals.get(ev.spec.from)
       const toBlock = this.blockVisuals.get(ev.spec.to)
       if (!fromBlock || !toBlock) continue
@@ -1290,7 +1314,7 @@ export class SceneEngine {
       const headWidth = shaftWidth * 1.85
       const headLength = 0.95
       const segments = ev.spec.kind === 'recycle' ? 96 : 64
-      const hasArrowhead = ev.spec.id !== 'e-recycle-arc-pair'
+      const hasArrowhead = ev.spec.arrowhead !== false
       const { ribbonGeo, outlineGeo } = this.buildRibbonArrowGeometries(
         ev.curve,
         shaftWidth,
@@ -1311,10 +1335,7 @@ export class SceneEngine {
         if (normal.lengthSq() < 1e-4) normal.set(0, 1, 0)
         normal.normalize()
         if (normal.y < 0) normal.negate()
-        const extraOffset =
-          ev.spec.id === 'e-diff-cond-to-atom-enc' || ev.spec.id === 'e-diff-cond-to-dit'
-            ? 0.9
-            : 0.65
+        const extraOffset = ev.spec.labelOffset ?? 0.65
         ev.labelSprite.position.set(
           midPt.x + normal.x * extraOffset * 0.45,
           midPt.y + Math.max(0.55, normal.y * extraOffset),
@@ -1323,6 +1344,7 @@ export class SceneEngine {
       }
     }
     this.updateDynamicPairBiasEdge()
+    this.syncRecycleBadgePosition()
   }
 
   private addSmallArrow(
@@ -1373,13 +1395,15 @@ export class SceneEngine {
   }
 
   private buildInputSourceVisual(
-    blockId: 'input-features' | 'ref-conformers' | 'msa-embedder' | 'template-embedder',
+    block: TensorBlock3D,
     sx: number,
     sy: number,
     sz: number,
     parent: THREE.Group,
     blockFaceParent: THREE.Group
   ) {
+    const extSpec = block.externalInputs
+    if (!extSpec) return
     const extMaterials: Array<THREE.MeshStandardMaterial | THREE.LineBasicMaterial> = []
     const extArrows: Array<{
       ribbonMesh: THREE.Mesh
@@ -1389,12 +1413,14 @@ export class SceneEngine {
     }> = []
     let connectorArrow: {
       startLocalX: number
+      startLocalY?: number
+      endLocalY?: number
       ribbonMesh: THREE.Mesh
       outlineLine: THREE.Line
       ribbonMat: THREE.MeshBasicMaterial
       outlineMat: THREE.LineBasicMaterial
     } | null = null
-    let localGlyphCenterX: number | undefined
+    let localGlyphCenterX = extSpec.glyphCenterX
     const trackMat = <T extends THREE.MeshStandardMaterial | THREE.LineBasicMaterial>(m: T): T => {
       m.transparent = true
       extMaterials.push(m)
@@ -1468,7 +1494,7 @@ export class SceneEngine {
       this.externalLabelSprites.push(sprite)
     }
 
-    if (blockId === 'input-features') {
+    if (extSpec.kind === 'sequence-helix') {
       const aaColors = [0xef4444, 0x3b82f6, 0x22c55e, 0xeab308, 0xa855f7, 0xf97316, 0x06b6d4]
 
       // Color-coded AA feature matrix along the left face of Inputs (rows = tokens, cols = feature dims)
@@ -1616,7 +1642,7 @@ export class SceneEngine {
       addExternalLabel('Protein Seq', '#22c55e', new THREE.Vector3(-2.85, 2.25, 0))
       addInputHitBox('dna-sequence', new THREE.Vector3(dnaX, 0.25, 0), [1.7, 4.2, 1.7])
       addInputHitBox('protein-sequence', new THREE.Vector3(-2.85, 0.3, 0), [1.5, 4.4, 1.5])
-    } else if (blockId === 'ref-conformers') {
+    } else if (extSpec.kind === 'small-molecule') {
       // Small molecule 3D ligand + element feature matrix on Ref Atoms
       const elemColors = [0x64748b, 0x3b82f6, 0xef4444, 0xeab308]
       const slotH = (sy * 0.8) / elemColors.length
@@ -1703,7 +1729,7 @@ export class SceneEngine {
       localGlyphCenterX = cx
       addExternalLabel('Small Molecule', '#0ea5e9', new THREE.Vector3(cx, -1.55, 0))
       addInputHitBox('small-molecule', new THREE.Vector3(cx - 0.2, -0.15, 0), [3.1, 3.2, 1.4])
-    } else if (blockId === 'msa-embedder') {
+    } else if (extSpec.kind === 'msa-sheet') {
       // External ClustalX-style MSA alignment sheet feeding into MSA Embed
       const msaTex = createMsaAlignmentTexture(this.isDark)
       this.disposableTextures.push(msaTex)
@@ -1727,31 +1753,33 @@ export class SceneEngine {
       this.disposableGeometries.push(sheetGeo, sheetEdges)
       this.disposableMaterials.push(sheetMat, wireMat)
 
+      const dy = extSpec.glyphOffsetY ?? 0
+      const endDy = extSpec.arrowEndOffsetY ?? 0
       const sheet = new THREE.Mesh(sheetGeo, sheetMat)
-      sheet.position.set(-4.3, 1.9, 0)
+      sheet.position.set(-4.3, 1.9 + dy, 0)
       sheet.add(new THREE.LineSegments(sheetEdges, wireMat))
       parent.add(sheet)
 
       const msaArrow = trackArrow(
         this.addSmallArrow(
           parent,
-          new THREE.Vector3(-2.5, 1.45, 0),
-          new THREE.Vector3(-sx / 2 - 0.12, 0.38, 0),
+          new THREE.Vector3(-2.5, 1.45 + dy, 0),
+          new THREE.Vector3(-sx / 2 - 0.12, 0.38 + endDy, 0),
           externalArrowColor
         )
       )
       if (msaArrow) {
         connectorArrow = {
           startLocalX: -2.5,
-          startLocalY: 1.45,
-          endLocalY: 0.38,
+          startLocalY: 1.45 + dy,
+          endLocalY: 0.38 + endDy,
           ...msaArrow,
         }
       }
       localGlyphCenterX = -4.3
-      addExternalLabel('MSA', '#06b6d4', new THREE.Vector3(-4.3, 3.05, 0))
-      addInputHitBox('msa-a3m', new THREE.Vector3(-4.3, 2.15, 0), [3.6, 2.4, 0.8])
-    } else if (blockId === 'template-embedder') {
+      addExternalLabel('MSA', '#06b6d4', new THREE.Vector3(-4.3, 3.05 + dy, 0))
+      addInputHitBox('msa-a3m', new THREE.Vector3(-4.3, 2.15 + dy, 0), [3.6, 2.4, 0.8])
+    } else if (extSpec.kind === 'template-cif') {
       // 3D Template CIF complex viewer to the left of Template Embedder
       const frameGeo = new THREE.BoxGeometry(3.4, 3.0, 2.8)
       const frameEdges = new THREE.EdgesGeometry(frameGeo)
@@ -1767,8 +1795,10 @@ export class SceneEngine {
       )
       this.disposableMaterials.push(frameMat)
 
+      const dy = extSpec.glyphOffsetY ?? 0
+      const endDy = extSpec.arrowEndOffsetY ?? 0
       const holder = new THREE.Group()
-      holder.position.set(-4.3, -0.35, 0)
+      holder.position.set(-4.3, -0.35 + dy, 0)
       holder.add(new THREE.LineSegments(frameEdges, frameMat))
 
       const cifComplex = buildCifComplex(this.templateCifText, {
@@ -1791,35 +1821,60 @@ export class SceneEngine {
       const tplArrow = trackArrow(
         this.addSmallArrow(
           parent,
-          new THREE.Vector3(-2.5, -0.35, 0),
-          new THREE.Vector3(-sx / 2 - 0.12, -0.55, 0),
+          new THREE.Vector3(-2.5, -0.35 + dy, 0),
+          new THREE.Vector3(-sx / 2 - 0.12, -0.55 + endDy, 0),
           externalArrowColor
         )
       )
       if (tplArrow) {
         connectorArrow = {
           startLocalX: -2.5,
-          startLocalY: -0.35,
-          endLocalY: -0.55,
+          startLocalY: -0.35 + dy,
+          endLocalY: -0.55 + endDy,
           ...tplArrow,
         }
       }
       localGlyphCenterX = -4.3
-      addExternalLabel('Templates (.cif)', '#14b8a6', new THREE.Vector3(-4.3, 1.55, 0))
-      addInputHitBox('template-cif', new THREE.Vector3(-4.3, -0.35, 0), [3.6, 3.2, 3.0])
+      addExternalLabel('Templates (.cif)', '#14b8a6', new THREE.Vector3(-4.3, 1.55 + dy, 0))
+      addInputHitBox('template-cif', new THREE.Vector3(-4.3, -0.35 + dy, 0), [3.6, 3.2, 3.0])
+    } else {
+      const genericArrow = trackArrow(
+        this.addSmallArrow(
+          parent,
+          new THREE.Vector3(-2.5, 0, 0),
+          new THREE.Vector3(-sx / 2 - 0.12, 0, 0),
+          externalArrowColor
+        )
+      )
+      if (genericArrow) {
+        connectorArrow = { startLocalX: -2.5, ...genericArrow }
+      }
+      localGlyphCenterX = localGlyphCenterX ?? -4.0
+      if (extSpec.inputSourceIds[0]) {
+        addExternalLabel(
+          block.shortLabel,
+          block.color,
+          new THREE.Vector3(localGlyphCenterX, 1.6, 0)
+        )
+        addInputHitBox(
+          extSpec.inputSourceIds[0],
+          new THREE.Vector3(localGlyphCenterX, 0, 0),
+          [2.6, 2.6, 1.4]
+        )
+      }
     }
 
-    this.externalInputVisuals.set(blockId, {
+    const plateId = extSpec.plateId ?? 'external-inputs'
+    const platePhase = this.currentLayout?.platesById.get(plateId)?.phase
+    this.externalInputVisuals.set(block.id, {
       materials: extMaterials,
       arrows: extArrows,
       connectorArrow,
       anchorMode: 'external-plate',
-      plateId:
-        blockId === 'msa-embedder' || blockId === 'template-embedder'
-          ? 'msa-template-inputs'
-          : 'external-inputs',
+      plateId,
       localGlyphCenterX,
-      phase: blockId === 'msa-embedder' || blockId === 'template-embedder' ? 0.24 : 0.08,
+      phase: extSpec.phase ?? platePhase ?? 0.08,
+      cyclePhase: extSpec.cyclePhase,
     })
   }
 
@@ -1857,10 +1912,32 @@ export class SceneEngine {
 
   private currentEdgePortOffsets = new Map<string, { startDy: number; endDy: number }>()
 
+  private getExternalPortConnections(
+    bounds: ReadonlyMap<string, EdgeRoutingBlockBounds>
+  ): ExternalPortConnection[] {
+    const conns: ExternalPortConnection[] = []
+    for (const block of this.currentModel?.blocks ?? []) {
+      const offset = block.externalInputs?.portPeerOffset
+      if (!offset) continue
+      const b = bounds.get(block.id)
+      if (!b) continue
+      conns.push({
+        id: `ext-in:${block.id}`,
+        blockId: block.id,
+        direction: 'in',
+        peerY: b.position[1] + offset[1],
+        peerX: b.position[0] + offset[0],
+        peerZ: b.position[2] + offset[2],
+      })
+    }
+    return conns
+  }
+
   private computeEdgePortOffsets(
     edges: DataFlowEdge[]
   ): Map<string, { startDy: number; endDy: number }> {
-    const offsets = computeEdgePortOffsets(edges, this.getEdgeRoutingBlockBounds())
+    const bounds = this.getEdgeRoutingBlockBounds()
+    const offsets = computeEdgePortOffsets(edges, bounds, this.getExternalPortConnections(bounds))
     this.currentEdgePortOffsets = offsets
     return offsets
   }
@@ -1915,38 +1992,79 @@ export class SceneEngine {
     startDy = 0,
     endDy = 0
   ): THREE.CatmullRomCurve3 {
-    const isSingle = edge.id === 'e-recycle-arc-single'
+    const isMain = edge.routingStyle === 'recycle-main' || !edge.mergeTargetEdgeId
     let beziers: THREE.CubicBezierCurve3[]
 
-    if (isSingle) {
+    if (isMain) {
       beziers = this.getSingleRecycleSegments(fromBlock, toBlock, startDy, endDy)
     } else {
-      const singleFrom = this.blockVisuals.get('pairformer-single') ?? fromBlock
-      const singlePorts = this.currentEdgePortOffsets.get('e-recycle-arc-single')
-      const singleSegs = this.getSingleRecycleSegments(
-        singleFrom,
+      const targetEdge = this.currentModel?.edges.find(e => e.id === edge.mergeTargetEdgeId)
+      const mainFrom =
+        (targetEdge ? this.blockVisuals.get(targetEdge.from) : undefined) ?? fromBlock
+      const mainPorts = edge.mergeTargetEdgeId
+        ? this.currentEdgePortOffsets.get(edge.mergeTargetEdgeId)
+        : undefined
+      const mainSegs = this.getSingleRecycleSegments(
+        mainFrom,
         toBlock,
-        singlePorts?.startDy ?? 0.325,
-        singlePorts?.endDy ?? 0.8
+        mainPorts?.startDy ?? 0.325,
+        mainPorts?.endDy ?? 0.8
       )
-      const mergeSeg = singleSegs[0]!
-      const mergeU = 0.46
-      const mergePt = mergeSeg.getPoint(mergeU)
-      const mergeTan = mergeSeg.getTangent(mergeU).normalize()
-
+      const mergeSeg = mainSegs[0]!
       const start = new THREE.Vector3(
         this.getBlockRightFaceX(fromBlock),
         fromBlock.group.position.y + startDy,
         fromBlock.group.position.z
       )
-      beziers = [
-        new THREE.CubicBezierCurve3(
-          start,
-          new THREE.Vector3(start.x + 3.2, start.y, 0.2),
-          mergePt.clone().addScaledVector(mergeTan, -2.6),
-          mergePt
-        ),
-      ]
+      const dx = start.x - mergeSeg.v0.x
+      const isDownstreamMerge = dx > 3.0
+      const mergeU = isDownstreamMerge ? 0.9 : 0.44
+      const mergePt = mergeSeg.getPoint(mergeU)
+      const mergeTan = mergeSeg.getTangent(mergeU).normalize()
+
+      if (isDownstreamMerge) {
+        // Exact same elevation as the flat top rail at mergeU=0.90 (tangent ≈ -X),
+        // giving a monotonic rounded 90° rise + flat horizontal merge with zero kink.
+        const railY = mergePt.y
+        const railZ = mergePt.z
+        const cornerR = Math.min(2.6, Math.max(1.4, (railY - start.y) * 0.32))
+        const shoulder = new THREE.Vector3(start.x - cornerR * 0.5, railY, railZ)
+        beziers = [
+          new THREE.CubicBezierCurve3(
+            start,
+            new THREE.Vector3(
+              start.x + cornerR,
+              start.y,
+              THREE.MathUtils.lerp(start.z, railZ, 0.45)
+            ),
+            new THREE.Vector3(start.x + cornerR * 0.9, railY, railZ),
+            shoulder
+          ),
+          new THREE.CubicBezierCurve3(
+            shoulder,
+            new THREE.Vector3(THREE.MathUtils.lerp(shoulder.x, mergePt.x, 0.45), railY, railZ),
+            mergePt
+              .clone()
+              .addScaledVector(mergeTan, -Math.min(3.0, shoulder.distanceTo(mergePt) * 0.35)),
+            mergePt
+          ),
+        ]
+      } else {
+        const span = Math.max(1.5, start.distanceTo(mergePt))
+        const handleLen = Math.min(3.4, span * 0.38)
+        beziers = [
+          new THREE.CubicBezierCurve3(
+            start,
+            new THREE.Vector3(
+              start.x + handleLen,
+              start.y,
+              THREE.MathUtils.lerp(start.z, mergePt.z, 0.25)
+            ),
+            mergePt.clone().addScaledVector(mergeTan, -handleLen * 0.85),
+            mergePt
+          ),
+        ]
+      }
     }
 
     const pts: THREE.Vector3[] = []
@@ -2012,7 +2130,42 @@ export class SceneEngine {
       return this.buildRecycleCurve(edge, fromBlock, toBlock, startDy, endDy)
     }
 
-    if (edge.id === 'e-pf-pair-to-aux') {
+    if (edge.routingStyle === 'branch-split' && edge.branchSourceEdgeId) {
+      const parentEdge = this.currentModel?.edges.find(e => e.id === edge.branchSourceEdgeId)
+      const parentFrom = parentEdge ? this.blockVisuals.get(parentEdge.from) : undefined
+      const parentTo = parentEdge ? this.blockVisuals.get(parentEdge.to) : undefined
+      if (parentEdge && parentFrom && parentTo && parentEdge.id !== edge.id) {
+        const parentPorts = this.currentEdgePortOffsets.get(parentEdge.id)
+        const parentCurve = this.buildEdgeCurve(
+          parentEdge,
+          parentFrom,
+          parentTo,
+          parentPorts?.startDy ?? 0,
+          parentPorts?.endDy ?? 0
+        )
+        const splitT = THREE.MathUtils.clamp(edge.branchSplitT ?? 0.8, 0.05, 0.95)
+        const splitPt = parentCurve.getPointAt(splitT)
+        const splitTan = parentCurve.getTangentAt(splitT).normalize()
+        const leftCenter = new THREE.Vector3(
+          toBlock.group.position.x - this.getActiveBlockSize(toBlock)[0] / 2,
+          toBlock.group.position.y + endDy,
+          toBlock.group.position.z
+        )
+        const span = Math.max(1.2, splitPt.distanceTo(leftCenter))
+        const handleLen = Math.min(3.0, span * 0.42)
+        const branchBezier = new THREE.CubicBezierCurve3(
+          splitPt,
+          splitPt.clone().addScaledVector(splitTan, handleLen),
+          new THREE.Vector3(leftCenter.x - handleLen, leftCenter.y, leftCenter.z),
+          leftCenter
+        )
+        const pts: THREE.Vector3[] = []
+        for (let i = 0; i <= 18; i++) pts.push(branchBezier.getPoint(i / 18))
+        return new THREE.CatmullRomCurve3(pts, false, 'centripetal')
+      }
+    }
+
+    if (edge.routingStyle === 'underpass') {
       const rightCenter = new THREE.Vector3(
         this.getBlockRightFaceX(fromBlock),
         fromBlock.group.position.y + startDy,
@@ -2106,8 +2259,12 @@ export class SceneEngine {
       const t = (i / segments) * shaftEndFrac
       const pt = curve.getPointAt(t)
       const side = sideAt(t)
-      const left = pt.clone().addScaledVector(side, halfShaft)
-      const right = pt.clone().addScaledVector(side, -halfShaft)
+      // Smoothly taper merge ribbons (no arrowhead) into the parent ribbon centerline
+      // over the final 8% of arc length to avoid a double-alpha overlap seam.
+      const taper = !hasArrowhead && t > 0.92 ? Math.max(0.02, 1 - (t - 0.92) / 0.08) : 1
+      const w = halfShaft * taper
+      const left = pt.clone().addScaledVector(side, w)
+      const right = pt.clone().addScaledVector(side, -w)
       leftPts.push(left)
       rightPts.push(right)
       positions.push(left.x, left.y, left.z, right.x, right.y, right.z)
@@ -2179,7 +2336,7 @@ export class SceneEngine {
     const headWidth = shaftWidth * 1.85
     const headLength = 0.95
     const segments = edge.kind === 'recycle' ? 96 : 64
-    const hasArrowhead = edge.id !== 'e-recycle-arc-pair'
+    const hasArrowhead = edge.arrowhead !== false
     const { ribbonGeo, outlineGeo } = this.buildRibbonArrowGeometries(
       curve,
       shaftWidth,
@@ -2223,8 +2380,7 @@ export class SceneEngine {
       if (normal.lengthSq() < 1e-4) normal.set(0, 1, 0)
       normal.normalize()
       if (normal.y < 0) normal.negate()
-      const extraOffset =
-        edge.id === 'e-diff-cond-to-atom-enc' || edge.id === 'e-diff-cond-to-dit' ? 0.9 : 0.65
+      const extraOffset = edge.labelOffset ?? 0.65
       labelSprite.position.set(
         midPt.x + normal.x * extraOffset * 0.45,
         midPt.y + Math.max(0.55, normal.y * extraOffset),
@@ -2311,6 +2467,22 @@ export class SceneEngine {
   public setHoveredBlock(blockId: string | null) {
     if (this.hoveredBlockId === blockId) return
     this.hoveredBlockId = blockId
+    const hoveredMode = blockId ? this.blockVisuals.get(blockId)?.spec.sliceInteraction?.mode : null
+    if (hoveredMode !== 'trunk-pair') {
+      if (this.hoveredPairformerSliceIdx !== null) {
+        this.hoveredPairformerSliceIdx = null
+        this.updateDynamicPairBiasEdge()
+      }
+    }
+    if (hoveredMode !== 'diffusion-steps') {
+      if (this.hoveredDiffusionSliceIdx !== null) {
+        this.hoveredDiffusionSliceIdx = null
+        const diffBlock = Array.from(this.blockVisuals.values()).find(
+          v => v.spec.sliceInteraction?.mode === 'diffusion-steps'
+        )
+        this.moleculeCloud?.setDiffusionStep(diffBlock?.spec.sliceInteraction?.defaultStep ?? 160)
+      }
+    }
     if (blockId !== null) {
       this.hoveredInputSourceId = null
       this.hoveredOutputId = null
@@ -2380,7 +2552,7 @@ export class SceneEngine {
     const outVis = this.externalOutputVisuals.get(outputId)
     if (!outVis) return
     const { x, y, z } = outVis.group.position
-    if (outputId === 'cif-structure') {
+    if (outVis.visualKind === 'cif-structure') {
       this.flyToCamera([x + 2.0, y + 3.2, z + 17.0], [x, y, z])
     } else {
       this.flyToCamera([x + 2.5, y + 2.5, z + 16.5], [x, y, z])
@@ -2388,7 +2560,9 @@ export class SceneEngine {
   }
 
   public setCifText(cifText: string) {
-    const cifOut = this.externalOutputVisuals.get('cif-structure')
+    const cifOut = Array.from(this.externalOutputVisuals.values()).find(
+      v => v.visualKind === 'cif-structure'
+    )
     if (!cifOut) return
 
     const prevRotY = this.cifComplexGroup?.rotation.y ?? 0
@@ -2502,7 +2676,7 @@ export class SceneEngine {
   }
 
   private applyAspectFraming() {
-    const nextFov = this.camera.aspect < 1.1 ? 46 : 44
+    const nextFov = computeFovForAspect(this.camera.aspect)
     if (this.camera.fov !== nextFov) {
       this.camera.fov = nextFov
       this.camera.updateProjectionMatrix()
@@ -2534,7 +2708,8 @@ export class SceneEngine {
     box: THREE.Box3,
     blockId: string,
     visual: BlockVisual,
-    includeExternals = true
+    includeExternals = true,
+    isOverview = false
   ) {
     const { x: bx, y: by, z: bz } = visual.group.position
     const [sx, sy, sz] = this.getActiveBlockSize(visual)
@@ -2545,49 +2720,46 @@ export class SceneEngine {
     if (!includeExternals) return
 
     if (visual.externalInputGroup) {
-      const extX = bx + visual.externalInputGroup.position.x
-      if (blockId === 'input-features') {
-        box.expandByPoint(new THREE.Vector3(extX - 6.1, by - 1.6, bz - 0.9))
-        box.expandByPoint(new THREE.Vector3(extX, by + 2.7, bz + 0.9))
-      } else if (blockId === 'ref-conformers') {
-        box.expandByPoint(new THREE.Vector3(extX - 5.6, by - 2.0, bz - 0.7))
-        box.expandByPoint(new THREE.Vector3(extX, by + 1.0, bz + 0.7))
-      } else if (blockId === 'msa-embedder') {
-        box.expandByPoint(new THREE.Vector3(extX - 5.6, by + 0.8, bz - 0.5))
-        box.expandByPoint(new THREE.Vector3(extX, by + 3.4, bz + 0.5))
-      } else if (blockId === 'template-embedder') {
-        box.expandByPoint(new THREE.Vector3(extX - 1.8, by + 2.2, bz - 1.5))
-        box.expandByPoint(new THREE.Vector3(extX + 1.8, by + 6.4, bz + 1.5))
+      visual.externalInputGroup.updateWorldMatrix(true, true)
+      const extBox = new THREE.Box3().setFromObject(visual.externalInputGroup)
+      if (!extBox.isEmpty()) {
+        box.union(extBox)
       }
     }
 
-    if (blockId === 'denoised-coords') {
-      const cifOut = this.externalOutputVisuals.get('cif-structure')
-      if (cifOut) {
-        const op = cifOut.group.position
-        box.expandByPoint(new THREE.Vector3(op.x - 3.3, op.y - 3.1, op.z - 2.9))
-        box.expandByPoint(new THREE.Vector3(op.x + 3.3, op.y + 4.2, op.z + 2.9))
-      }
-    } else if (blockId === 'confidence-outputs') {
-      const confOut = this.externalOutputVisuals.get('confidence-scores')
-      if (confOut) {
-        const op = confOut.group.position
-        box.expandByPoint(new THREE.Vector3(op.x - 1.8, op.y - 1.4, op.z - 0.5))
-        box.expandByPoint(new THREE.Vector3(op.x + 1.8, op.y + 2.3, op.z + 0.5))
+    const plates = this.currentLayout?.plates ?? []
+    const blockPlateIdx = plates.findIndex(p => p.blockIds.includes(blockId))
+
+    for (let plateIdx = 0; plateIdx < plates.length; plateIdx++) {
+      const plate = plates[plateIdx]!
+      if (
+        plate.kind === 'external-output' &&
+        plate.outputId &&
+        plate.sourceBlockIds?.includes(blockId) &&
+        shouldIncludeExternalOutputInFrame(blockPlateIdx, plateIdx, isOverview)
+      ) {
+        const outVis = this.externalOutputVisuals.get(plate.outputId)
+        if (outVis) {
+          outVis.group.updateWorldMatrix(true, true)
+          const outBox = new THREE.Box3().setFromObject(outVis.group)
+          if (!outBox.isEmpty()) {
+            box.union(outBox)
+          }
+        }
       }
     }
   }
 
   public focusStep(step: WalkthroughStep) {
     this.currentStep = step
-    const targetIds =
-      step.focusBlockIds.length > 0 ? step.focusBlockIds : Array.from(this.blockVisuals.keys())
+    const isOverview = step.focusBlockIds.length === 0
+    const targetIds = isOverview ? Array.from(this.blockVisuals.keys()) : step.focusBlockIds
 
     const box = new THREE.Box3()
     for (const id of targetIds) {
       const visual = this.blockVisuals.get(id)
       if (visual) {
-        this.expandBoxForBlock(box, id, visual, true)
+        this.expandBoxForBlock(box, id, visual, true, isOverview)
       }
     }
 
@@ -2596,7 +2768,7 @@ export class SceneEngine {
       return
     }
 
-    const nextFov = this.camera.aspect < 1.1 ? 46 : 44
+    const nextFov = computeFovForAspect(this.camera.aspect)
     if (this.camera.fov !== nextFov) {
       this.camera.fov = nextFov
       this.camera.updateProjectionMatrix()
@@ -2620,6 +2792,46 @@ export class SceneEngine {
     this.flyToCamera(frame.position, frame.target, true)
   }
 
+  /**
+   * Frames the entire rendered modelGroup (blocks, recycle loops, external inputs,
+   * external outputs, and stage plates) so nothing is clipped on any edge.
+   */
+  public fitEntireScene(padding = 1.16, immediate = false) {
+    this.currentStep = null
+    this.modelGroup.updateWorldMatrix(true, true)
+    const box = new THREE.Box3().setFromObject(this.modelGroup)
+    if (box.isEmpty()) return
+
+    const nextFov = computeFovForAspect(this.camera.aspect)
+    if (this.camera.fov !== nextFov) {
+      this.camera.fov = nextFov
+      this.camera.updateProjectionMatrix()
+    }
+
+    const frame = computeCameraFrameForBox({
+      min: [box.min.x, box.min.y, box.min.z],
+      max: [box.max.x, box.max.y, box.max.z],
+      fovDeg: this.camera.fov,
+      aspect: this.camera.aspect,
+      preferredDir: [0.02, 0.22, 0.97],
+      padding,
+    })
+
+    if (immediate) {
+      this.baseCamPos.set(...frame.position)
+      this.baseTarget.set(...frame.target)
+      this.desiredCamPos.copy(this.baseCamPos)
+      this.desiredTarget.copy(this.baseTarget)
+      this.lastCameraSkipAspectScale = true
+      this.camera.position.copy(this.desiredCamPos)
+      this.controls.target.copy(this.desiredTarget)
+      this.controls.update()
+      this.cameraFlying = false
+    } else {
+      this.flyToCamera(frame.position, frame.target, true)
+    }
+  }
+
   public focusBlock(blockId: string) {
     const visual = this.blockVisuals.get(blockId)
     if (!visual) return
@@ -2627,7 +2839,7 @@ export class SceneEngine {
     const box = new THREE.Box3()
     this.expandBoxForBlock(box, blockId, visual, false)
 
-    const nextFov = this.camera.aspect < 1.1 ? 46 : 44
+    const nextFov = computeFovForAspect(this.camera.aspect)
     if (this.camera.fov !== nextFov) {
       this.camera.fov = nextFov
       this.camera.updateProjectionMatrix()
@@ -2645,18 +2857,23 @@ export class SceneEngine {
     this.flyToCamera(frame.position, frame.target, true)
   }
 
-  private updateDynamicPairBiasEdge(pairformerBlock = 24) {
-    const ev = this.edgeVisuals.find(e => e.spec.id === 'e-pf-pair-to-single')
-    const pairVisual = this.blockVisuals.get('pairformer-pair')
-    const singleVisual = this.blockVisuals.get('pairformer-single')
-    if (!ev || !pairVisual || !singleVisual) return
+  private updateDynamicPairBiasEdge(pairformerBlock?: number) {
+    const ev = this.edgeVisuals.find(e => e.spec.dynamicSliceLink)
+    if (!ev) return
+    const pairVisual = this.blockVisuals.get(ev.spec.from)
+    const singleVisual = this.blockVisuals.get(ev.spec.to)
+    if (!pairVisual || !singleVisual) return
 
     const sliceCount = pairVisual.sliceMeshes.length
     if (sliceCount === 0) return
 
+    const totalSteps = pairVisual.spec.sliceInteraction?.totalSteps ?? 48
+    const defaultStep = pairVisual.spec.sliceInteraction?.defaultStep ?? 24
+    const step = pairformerBlock ?? defaultStep
+    const denom = Math.max(1, totalSteps - 1)
     const activeIdx = Math.min(
       sliceCount - 1,
-      Math.max(0, Math.round(((pairformerBlock - 1) / 47) * (sliceCount - 1)))
+      Math.max(0, Math.round(((step - 1) / denom) * (sliceCount - 1)))
     )
     const activeMesh = pairVisual.sliceMeshes[activeIdx]!
     const activeX = pairVisual.group.position.x + activeMesh.position.x
@@ -2716,32 +2933,50 @@ export class SceneEngine {
 
       const sliceCount = visual.sliceMaterials.length
       let activeSliceIdx = -1
-      if (id === 'pairformer-pair' || id === 'pairformer-single') {
-        activeSliceIdx = Math.min(
-          sliceCount - 1,
-          Math.max(0, Math.round((23 / 47) * (sliceCount - 1)))
-        )
-      } else if (id === 'diffusion-transformer') {
-        activeSliceIdx = Math.min(
-          sliceCount - 1,
-          Math.max(0, Math.round((160 / 200) * (sliceCount - 1)))
-        )
+      const sliceMode = visual.spec.sliceInteraction?.mode
+      if (sliceMode === 'trunk-pair') {
+        const totalSteps = visual.spec.sliceInteraction?.totalSteps ?? 48
+        const defaultStep = visual.spec.sliceInteraction?.defaultStep ?? 24
+        const denom = Math.max(1, totalSteps - 1)
+        activeSliceIdx =
+          this.hoveredPairformerSliceIdx !== null
+            ? Math.min(sliceCount - 1, Math.max(0, this.hoveredPairformerSliceIdx))
+            : Math.min(
+                sliceCount - 1,
+                Math.max(0, Math.round(((defaultStep - 1) / denom) * (sliceCount - 1)))
+              )
+      } else if (sliceMode === 'diffusion-steps') {
+        const totalSteps = visual.spec.sliceInteraction?.totalSteps ?? 200
+        const defaultStep = visual.spec.sliceInteraction?.defaultStep ?? 160
+        const denom = Math.max(1, totalSteps)
+        activeSliceIdx =
+          this.hoveredDiffusionSliceIdx !== null
+            ? Math.min(sliceCount - 1, Math.max(0, this.hoveredDiffusionSliceIdx))
+            : Math.min(
+                sliceCount - 1,
+                Math.max(0, Math.round((defaultStep / denom) * (sliceCount - 1)))
+              )
       }
 
       visual.sliceMeshes.forEach((mesh, idx) => {
         const isSliceActive = activeSliceIdx === idx
-        if (id === 'pairformer-pair' || id === 'pairformer-single') {
+        if (sliceMode === 'trunk-pair') {
           mesh.position.z = isSliceActive ? 0.85 : 0
           mesh.position.y = isSliceActive ? 0.25 : 0
+        } else if (sliceMode === 'diffusion-steps') {
+          mesh.position.z = isSliceActive ? 0.45 : 0
         }
       })
 
       visual.sliceMaterials.forEach((mat, idx) => {
         mat.opacity = targetOpacity
         const isSliceActive = activeSliceIdx === idx
-        if (isSelected || isSliceActive) {
+        if (isSliceActive) {
           mat.emissive.copy(visual.baseColor)
-          mat.emissiveIntensity = isSelected ? 0.35 : 0.48
+          mat.emissiveIntensity = 0.52
+        } else if (isSelected) {
+          mat.emissive.copy(visual.baseColor)
+          mat.emissiveIntensity = 0.35
         } else if (isHovered) {
           mat.emissive.copy(visual.baseColor)
           mat.emissiveIntensity = 0.22
@@ -2826,8 +3061,18 @@ export class SceneEngine {
       outVis.docFrameLine.visible = this.docsOpen && this.selectedOutputId === outId
     }
 
-    this.updateDynamicPairBiasEdge()
+    const dynamicEdge = this.edgeVisuals.find(e => e.spec.dynamicSliceLink)
+    const pfVisual = dynamicEdge ? this.blockVisuals.get(dynamicEdge.spec.from) : undefined
+    const pfSliceCount = pfVisual?.sliceMeshes.length ?? 0
+    const pfTotalSteps = pfVisual?.spec.sliceInteraction?.totalSteps ?? 48
+    const pfDefaultStep = pfVisual?.spec.sliceInteraction?.defaultStep ?? 24
+    const activePfBlock =
+      this.hoveredPairformerSliceIdx !== null && pfSliceCount > 1
+        ? 1 + Math.round((this.hoveredPairformerSliceIdx / (pfSliceCount - 1)) * (pfTotalSteps - 1))
+        : pfDefaultStep
+    this.updateDynamicPairBiasEdge(activePfBlock)
 
+    const recycleGateId = this.getRecycleGateBlockId()
     const hasHighlightedEdges = this.highlightEdgeIds.size > 0
     const inspectingBlock = this.selectedBlockId !== null
     for (const ev of this.edgeVisuals) {
@@ -2836,9 +3081,7 @@ export class SceneEngine {
         inspectingBlock &&
         (ev.spec.from === this.selectedBlockId || ev.spec.to === this.selectedBlockId)
       const isDimmedRecycle =
-        inspectingBlock &&
-        ev.spec.kind === 'recycle' &&
-        this.selectedBlockId !== 'trunk-recycle-gate'
+        inspectingBlock && ev.spec.kind === 'recycle' && this.selectedBlockId !== recycleGateId
 
       ev.isHighlighted = inspectingBlock ? isIncident && !isDimmedRecycle : highlighted
 
@@ -2875,6 +3118,44 @@ export class SceneEngine {
     this.updateRecycleBadge()
   }
 
+  private getRecycleGateBlockId(): string | null {
+    if (this.currentModel?.recycleConfig?.gateBlockId) {
+      return this.currentModel.recycleConfig.gateBlockId
+    }
+    const recycleEdge = this.currentModel?.edges.find(e => e.kind === 'recycle')
+    return recycleEdge?.to ?? null
+  }
+
+  private computeRecycleBadgePosition(): [number, number, number] {
+    if (this.currentModel?.recycleConfig?.badgePosition) {
+      return this.currentModel.recycleConfig.badgePosition
+    }
+    const mainRecycle =
+      this.edgeVisuals.find(
+        ev => ev.spec.kind === 'recycle' && ev.spec.routingStyle === 'recycle-main'
+      ) ?? this.edgeVisuals.find(ev => ev.spec.kind === 'recycle')
+    if (mainRecycle) {
+      const fromBlock = this.blockVisuals.get(mainRecycle.spec.from)
+      const toBlock = this.blockVisuals.get(mainRecycle.spec.to)
+      if (fromBlock && toBlock) {
+        const [toSx] = this.getActiveBlockSize(toBlock)
+        const [, fromSy] = this.getActiveBlockSize(fromBlock)
+        const startX = this.getBlockRightFaceX(fromBlock)
+        const dropX = toBlock.group.position.x - toSx / 2 - 4.4
+        const midX = (startX + dropX) * 0.5
+        const archY = Math.max(9.4, fromBlock.group.position.y + fromSy / 2 + 3.2)
+        return [midX, archY + 0.85, -2.5]
+      }
+    }
+    return [-1.0, 10.2, -2.5]
+  }
+
+  private syncRecycleBadgePosition() {
+    if (!this.recycleBadgeSprite) return
+    const [bx, by, bz] = this.computeRecycleBadgePosition()
+    this.recycleBadgeSprite.position.set(bx, by, bz)
+  }
+
   private buildRecycleLoopBadge(text: string) {
     if (this.recycleBadgeSprite) {
       this.modelGroup.remove(this.recycleBadgeSprite)
@@ -2884,7 +3165,8 @@ export class SceneEngine {
     }
 
     const sprite = createRecycleLoopBadgeSprite(text, this.isDark)
-    sprite.position.set(-1.0, 10.2, -2.5)
+    const [bx, by, bz] = this.computeRecycleBadgePosition()
+    sprite.position.set(bx, by, bz)
     if (sprite.material.map) {
       this.disposableTextures.push(sprite.material.map)
     }
@@ -2899,27 +3181,31 @@ export class SceneEngine {
 
     const hasFocus = this.focusBlockIds.size > 0
     const isOverviewMode = !hasFocus && this.selectedBlockId === null
-    const isRecyclingChapter =
-      this.highlightEdgeIds.has('e-recycle-arc-single') ||
-      this.highlightEdgeIds.has('e-recycle-arc-pair')
-    const isRecycleBlockSelected = this.selectedBlockId === 'trunk-recycle-gate'
+    const isRecyclingChapter = this.edgeVisuals.some(
+      ev => ev.spec.kind === 'recycle' && this.highlightEdgeIds.has(ev.spec.id)
+    )
+    const recycleGateId = this.getRecycleGateBlockId()
+    const isRecycleBlockSelected =
+      this.selectedBlockId !== null && this.selectedBlockId === recycleGateId
 
     let isTrunkChapter = false
     if (this.selectedBlockId !== null) {
-      isTrunkChapter = TRUNK_BLOCK_IDS.has(this.selectedBlockId)
+      isTrunkChapter = Boolean(this.blockVisuals.get(this.selectedBlockId)?.spec.isTrunk)
     } else if (hasFocus) {
       for (const id of this.focusBlockIds) {
-        if (TRUNK_BLOCK_IDS.has(id)) {
+        if (this.blockVisuals.get(id)?.spec.isTrunk) {
           isTrunkChapter = true
           break
         }
       }
     }
 
+    const baseLabel = this.currentModel?.recycleConfig?.badgeLabel ?? '10x loop'
+    const cycleCount = this.currentModel?.recycleConfig?.cycleCount ?? 10
     const nextText =
       (isRecyclingChapter || isRecycleBlockSelected) && this.recycleCycleScrubbed
-        ? `10x loop (${this.recycleCycle}/10)`
-        : '10x loop'
+        ? `${baseLabel} (${this.recycleCycle}/${cycleCount})`
+        : baseLabel
 
     if (nextText !== this.recycleBadgeText) {
       this.buildRecycleLoopBadge(nextText)
@@ -2944,9 +3230,10 @@ export class SceneEngine {
 
   private updateLabelScales(targetDist: number) {
     if (!this.recycleBadgeSprite) return
+    const recycleGateId = this.getRecycleGateBlockId()
     const showForZoom =
       this.recycleBadgeWantsVisible &&
-      (targetDist >= 14 || this.selectedBlockId === 'trunk-recycle-gate')
+      (targetDist >= 14 || (recycleGateId !== null && this.selectedBlockId === recycleGateId))
     this.recycleBadgeSprite.visible = showForZoom
     if (!showForZoom) return
     this.recycleBadgeSprite.getWorldPosition(this.scratchVec)
@@ -3118,6 +3405,61 @@ export class SceneEngine {
       this.setHoveredBlock(hitId)
       this.callbacks.onHoverBlock?.(hitId)
     }
+
+    if (hitId && hits[0] && !this.expandedBlockIds.has(hitId)) {
+      const visual = this.blockVisuals.get(hitId)
+      const sliceInteraction = visual?.spec.sliceInteraction
+      if (
+        visual &&
+        sliceInteraction &&
+        (sliceInteraction.mode === 'trunk-pair' || sliceInteraction.mode === 'diffusion-steps')
+      ) {
+        const sliceIdx = this.getClosestSliceIndex(visual, hits[0].point)
+        if (sliceIdx !== null) {
+          const sliceCount = visual.sliceMeshes.length
+          if (sliceInteraction.mode === 'trunk-pair') {
+            if (this.hoveredPairformerSliceIdx !== sliceIdx) {
+              this.hoveredPairformerSliceIdx = sliceIdx
+              const totalSteps = sliceInteraction.totalSteps ?? 48
+              const defaultStep = sliceInteraction.defaultStep ?? 24
+              const step =
+                sliceCount > 1
+                  ? 1 + Math.round((sliceIdx / (sliceCount - 1)) * (totalSteps - 1))
+                  : defaultStep
+              this.updateDynamicPairBiasEdge(step)
+              this.refreshVisualStates()
+            }
+          } else if (sliceInteraction.mode === 'diffusion-steps') {
+            if (this.hoveredDiffusionSliceIdx !== sliceIdx) {
+              this.hoveredDiffusionSliceIdx = sliceIdx
+              const totalSteps = sliceInteraction.totalSteps ?? 200
+              const defaultStep = sliceInteraction.defaultStep ?? 160
+              const diffStep =
+                sliceCount > 1
+                  ? Math.round((sliceIdx / (sliceCount - 1)) * totalSteps)
+                  : defaultStep
+              this.moleculeCloud?.setDiffusionStep(diffStep)
+              this.refreshVisualStates()
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private getClosestSliceIndex(visual: BlockVisual, worldPoint: THREE.Vector3): number | null {
+    if (visual.sliceMeshes.length === 0 || this.expandedBlockIds.has(visual.spec.id)) return null
+    const localPt = visual.group.worldToLocal(this.scratchVec.copy(worldPoint))
+    let bestIdx = 0
+    let bestDist = Infinity
+    for (let i = 0; i < visual.sliceMeshes.length; i++) {
+      const dist = Math.abs(visual.sliceMeshes[i]!.position.x - localPt.x)
+      if (dist < bestDist) {
+        bestDist = dist
+        bestIdx = i
+      }
+    }
+    return bestIdx
   }
 
   private readonly handlePointerDown = (e: PointerEvent) => {
@@ -3321,7 +3663,13 @@ export class SceneEngine {
           this.callbacks.onOverviewPauseChange?.(0, this.overviewPauseDuration)
         }
         this.overviewWaveTime +=
-          (dt / 16.0) * computeEffectiveWaveSpeed(targetDist, this.overviewWaveTime, fitDist)
+          (dt / 16.0) *
+          computeEffectiveWaveSpeed(
+            targetDist,
+            this.overviewWaveTime,
+            fitDist,
+            this.currentModel?.waveConfig
+          )
         if (this.overviewWaveTime >= 1.0) {
           this.overviewWaveTime = 0
           this.overviewPauseRemaining = this.overviewPauseDuration
@@ -3375,11 +3723,18 @@ export class SceneEngine {
     const waveGlow = (center: number, width = 0.085): number =>
       computeWaveGlow(activeWaveT, center, width)
 
-    const inTrunkLoop = activeWaveT >= 0.26 && activeWaveT <= 0.64
-    const trunkU = inTrunkLoop ? ((activeWaveT - 0.26) / 0.38) * 3 : 0
+    const waveConfig = this.currentModel?.waveConfig
+    const trunkWindow = waveConfig?.trunkWindow
+    const trunkCycles = waveConfig?.trunkCycles ?? 3
+    const hasTrunkWindow = Boolean(trunkWindow && trunkWindow[1] > trunkWindow[0])
+    const tWinStart = trunkWindow?.[0] ?? 0
+    const tWinEnd = trunkWindow?.[1] ?? 0
+    const tWinSpan = tWinEnd - tWinStart
+    const inTrunkLoop = hasTrunkWindow && activeWaveT >= tWinStart && activeWaveT <= tWinEnd
+    const trunkU = inTrunkLoop ? ((activeWaveT - tWinStart) / tWinSpan) * trunkCycles : 0
     const cycleU = inTrunkLoop ? trunkU - Math.floor(trunkU) : 0
     const cycleGlow = (center: number, width = 0.022): number =>
-      computeCycleGlow(activeWaveT, center, width)
+      hasTrunkWindow ? computeCycleGlow(activeWaveT, center, width, trunkWindow, trunkCycles) : 0
 
     if (isOverviewWave) {
       const weightedPlates: WeightedStagePlate[] = []
@@ -3390,7 +3745,9 @@ export class SceneEngine {
           plate.phase,
           plate.width,
           activeWaveT,
-          plate.recyclePhase ?? null
+          plate.recyclePhase ?? null,
+          trunkWindow,
+          trunkCycles
         )
         weightedPlates.push({
           x: plate.padMesh.position.x,
@@ -3438,10 +3795,10 @@ export class SceneEngine {
           this.camera.position.add(this.followScratchDelta)
         }
       }
-      for (const [extId, ext] of this.externalInputVisuals) {
+      for (const ext of this.externalInputVisuals.values()) {
         const xGlow =
-          extId === 'msa-embedder' || extId === 'template-embedder'
-            ? Math.max(waveGlow(ext.phase, 0.07), cycleGlow(0.22, 0.024))
+          ext.cyclePhase !== undefined
+            ? Math.max(waveGlow(ext.phase, 0.07), cycleGlow(ext.cyclePhase, 0.024))
             : waveGlow(ext.phase, 0.07)
         const matOp = THREE.MathUtils.lerp(
           THREE.MathUtils.lerp(this.isDark ? 0.3 : 0.24, 1.0, xGlow),
@@ -3496,29 +3853,49 @@ export class SceneEngine {
       }
     }
 
+    const trunkSliceWin = waveConfig?.trunkSliceWindow ?? [0.32, 0.68]
+    const trunkSliceSpan = Math.max(1e-4, trunkSliceWin[1] - trunkSliceWin[0])
     const animPfFrac = inTrunkLoop
-      ? THREE.MathUtils.clamp((cycleU - 0.32) / 0.36, 0, 1)
-      : activeWaveT > 0.64
+      ? THREE.MathUtils.clamp((cycleU - trunkSliceWin[0]) / trunkSliceSpan, 0, 1)
+      : hasTrunkWindow && activeWaveT > tWinEnd
         ? 1
         : 0
+    const diffWin = waveConfig?.diffusionWindow
     const animDiffFrac =
       activeWaveT < 0
         ? this.overviewPauseRemaining > 0
           ? 1
           : 0
-        : THREE.MathUtils.clamp((activeWaveT - 0.69) / 0.18, 0, 1)
-    if (isOverviewWave) {
-      this.moleculeCloud?.setDiffusionStep(Math.round(animDiffFrac * 200))
+        : diffWin && diffWin[1] > diffWin[0]
+          ? THREE.MathUtils.clamp((activeWaveT - diffWin[0]) / (diffWin[1] - diffWin[0]), 0, 1)
+          : 0
+    const hoveredSliceMode = this.hoveredBlockId
+      ? this.blockVisuals.get(this.hoveredBlockId)?.spec.sliceInteraction?.mode
+      : null
+    if (isOverviewWave && hoveredSliceMode !== 'diffusion-steps') {
+      const diffBlock = Array.from(this.blockVisuals.values()).find(
+        v => v.spec.sliceInteraction?.mode === 'diffusion-steps'
+      )
+      const totalDiffSteps = diffBlock?.spec.sliceInteraction?.totalSteps ?? 200
+      this.moleculeCloud?.setDiffusionStep(Math.round(animDiffFrac * totalDiffSteps))
     }
 
+    const isPairformerHovered = hoveredSliceMode === 'trunk-pair'
+    const dynamicEdge = this.edgeVisuals.find(e => e.spec.dynamicSliceLink)
     for (const [id, visual] of this.blockVisuals) {
       const isFocused = !hasFocus || this.focusBlockIds.has(id)
-      if (isOverviewWave && id !== this.hoveredBlockId) {
-        const trunkPhase = TRUNK_LOOP_BLOCK_PHASE[id]
+      const sliceMode = visual.spec.sliceInteraction?.mode
+      if (
+        isOverviewWave &&
+        id !== this.hoveredBlockId &&
+        !(sliceMode === 'trunk-pair' && isPairformerHovered)
+      ) {
+        const trunkPhase = visual.spec.recyclePhase
+        const baseWavePhase = visual.spec.wavePhase ?? 0.5
         const glow =
           trunkPhase !== undefined
-            ? Math.max(cycleGlow(trunkPhase, 0.026), waveGlow(OVERVIEW_WAVE_PHASE[id] ?? 0.5, 0.07))
-            : waveGlow(OVERVIEW_WAVE_PHASE[id] ?? 0.5, 0.07)
+            ? Math.max(cycleGlow(trunkPhase, 0.026), waveGlow(baseWavePhase, 0.07))
+            : waveGlow(baseWavePhase, 0.07)
         const blockOp = THREE.MathUtils.lerp(
           THREE.MathUtils.lerp(this.isDark ? 0.3 : 0.24, 1.0, glow),
           0.96,
@@ -3533,22 +3910,32 @@ export class SceneEngine {
         const sliceCount = visual.sliceMaterials.length
         let activeSliceIdx = -1
         if (pauseBlend < 0.99) {
-          if (id === 'pairformer-pair' || id === 'pairformer-single') {
+          if (sliceMode === 'trunk-pair') {
             activeSliceIdx = Math.min(
               sliceCount - 1,
               Math.max(0, Math.round(animPfFrac * (sliceCount - 1)))
             )
-            if (id === 'pairformer-pair' && activeSliceIdx !== this.lastOverviewPfSlice) {
+            if (dynamicEdge?.spec.from === id && activeSliceIdx !== this.lastOverviewPfSlice) {
               this.lastOverviewPfSlice = activeSliceIdx
-              this.updateDynamicPairBiasEdge(1 + Math.round(animPfFrac * 47))
+              const totalSteps = visual.spec.sliceInteraction?.totalSteps ?? 48
+              this.updateDynamicPairBiasEdge(1 + Math.round(animPfFrac * (totalSteps - 1)))
             }
-          } else if (id === 'diffusion-transformer') {
+          } else if (sliceMode === 'diffusion-steps') {
             activeSliceIdx = Math.min(
               sliceCount - 1,
               Math.max(0, Math.round(animDiffFrac * (sliceCount - 1)))
             )
           }
         }
+        visual.sliceMeshes.forEach((mesh, idx) => {
+          const isSliceActive = activeSliceIdx === idx
+          if (sliceMode === 'trunk-pair') {
+            mesh.position.z = isSliceActive ? 0.85 * (1 - pauseBlend) : 0
+            mesh.position.y = isSliceActive ? 0.25 * (1 - pauseBlend) : 0
+          } else if (sliceMode === 'diffusion-steps') {
+            mesh.position.z = isSliceActive ? 0.45 * (1 - pauseBlend) : 0
+          }
+        })
         visual.sliceMaterials.forEach((mat, idx) => {
           mat.opacity = blockOp
           if (idx === activeSliceIdx) {
@@ -3696,24 +4083,20 @@ export class SceneEngine {
     for (const ev of this.edgeVisuals) {
       if (isOverviewWave) {
         let eGlow: number
+        const fromBlockSpec = this.blockVisuals.get(ev.spec.from)?.spec
+        const toBlockSpec = this.blockVisuals.get(ev.spec.to)?.spec
         if (ev.spec.kind === 'recycle') {
-          eGlow = cycleGlow(0.76, 0.025)
+          eGlow = cycleGlow(waveConfig?.recycleEdgePhase ?? 0.76, 0.025)
         } else if (
-          TRUNK_LOOP_BLOCK_PHASE[ev.spec.from] !== undefined &&
-          TRUNK_LOOP_BLOCK_PHASE[ev.spec.to] !== undefined
+          ev.spec.wavePhase === undefined &&
+          fromBlockSpec?.recyclePhase !== undefined &&
+          toBlockSpec?.recyclePhase !== undefined
         ) {
-          const tFrom = TRUNK_LOOP_BLOCK_PHASE[ev.spec.from]!
-          const tTo = TRUNK_LOOP_BLOCK_PHASE[ev.spec.to]!
-          eGlow = cycleGlow((tFrom + tTo) * 0.5, 0.025)
+          eGlow = cycleGlow((fromBlockSpec.recyclePhase + toBlockSpec.recyclePhase) * 0.5, 0.025)
         } else {
-          let edgePhase: number
-          if (ev.spec.id === 'e-pf-pair-to-aux') {
-            edgePhase = 0.89
-          } else {
-            const pFrom = OVERVIEW_WAVE_PHASE[ev.spec.from] ?? 0.5
-            const pTo = OVERVIEW_WAVE_PHASE[ev.spec.to] ?? 0.5
-            edgePhase = (pFrom + pTo) * 0.5
-          }
+          const edgePhase =
+            ev.spec.wavePhase ??
+            ((fromBlockSpec?.wavePhase ?? 0.5) + (toBlockSpec?.wavePhase ?? 0.5)) * 0.5
           eGlow = waveGlow(edgePhase, 0.07)
         }
         ev.ribbonMat.opacity = THREE.MathUtils.lerp(
