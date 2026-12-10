@@ -43,6 +43,7 @@ const ALL_KINDS: DetailedKind[] = [
   'recycle-gate',
   'msa-embed',
   'diffusion-sampler',
+  'ipa-structure',
 ]
 
 function makeBlock(overrides: Partial<TensorBlock3D> = {}): TensorBlock3D {
@@ -94,8 +95,8 @@ function createSpyContext() {
 }
 
 describe('detailPluginRegistry', () => {
-  it('registers all 14 built-in detail kinds', () => {
-    expect(detailPluginRegistry.size).toBe(14)
+  it('registers all 15 built-in detail kinds', () => {
+    expect(detailPluginRegistry.size).toBe(15)
     for (const kind of ALL_KINDS) {
       const plugin = getDetailPlugin(kind)
       expect(plugin).toBeDefined()

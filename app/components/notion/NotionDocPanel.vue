@@ -5,6 +5,7 @@ import CifOutputExamples from '~/components/notion/CifOutputExamples.vue'
 import ConfidenceMetricsGuide from '~/components/notion/ConfidenceMetricsGuide.vue'
 import GlossaryPageView from '~/components/notion/GlossaryPageView.vue'
 import GlossaryText from '~/components/notion/GlossaryText.vue'
+import MathFormula from '~/components/notion/MathFormula.vue'
 import InputSourceExamples from '~/components/notion/InputSourceExamples.vue'
 import NotionToggle from '~/components/notion/NotionToggle.vue'
 import SubcomponentVisual from '~/components/notion/visuals/SubcomponentVisual.vue'
@@ -498,9 +499,7 @@ watch(
             <p class="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-n-faint">
               Equation
             </p>
-            <code class="n-mono block whitespace-pre-wrap break-words text-[13.5px] text-n-text">{{
-              subcomponentTopic.formula
-            }}</code>
+            <MathFormula :formula="subcomponentTopic.formula" />
           </div>
 
           <SubcomponentVisual
@@ -724,9 +723,7 @@ watch(
             <p class="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-n-faint">
               Equation
             </p>
-            <code class="n-mono block whitespace-pre-wrap break-words text-[13.5px] text-n-text">{{
-              block.formula
-            }}</code>
+            <MathFormula :formula="block.formula" />
           </div>
 
           <InputSourceExamples v-if="blockInputExampleMode" :mode="blockInputExampleMode" />
@@ -875,9 +872,7 @@ watch(
             <p class="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-n-faint">
               Equation
             </p>
-            <code class="n-mono block whitespace-pre-wrap break-words text-[13.5px] text-n-text">{{
-              step.formula
-            }}</code>
+            <MathFormula :formula="step.formula" />
           </div>
 
           <div v-if="step.details.length" class="mt-6">

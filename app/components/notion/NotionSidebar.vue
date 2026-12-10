@@ -1,19 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { onClickOutside } from '@vueuse/core'
-import { MODELS } from '~/models/registry'
+import { navigateTo } from '#app'
+import { GLOSSARY_ENTRIES, type GlossaryCategory, type GlossaryEntry } from '~/models/glossary'
+import { MODELS, getModelSlug } from '~/models/registry'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 import type { WalkthroughStep } from '~/types/architecture'
 
 const emit = defineEmits<{ navigate: [] }>()
 
 const store = useVisualizerStore()
-
-const switcherOpen = ref(false)
-const switcherRef = ref<HTMLElement | null>(null)
-onClickOutside(switcherRef, () => {
-  switcherOpen.value = false
-})
 
 const isMac = ref(true)
 onMounted(() => {
@@ -30,14 +25,65 @@ const groups = computed(() => {
   return [...map.entries()].map(([name, steps]) => ({ name, steps }))
 })
 
-const collapsedGroups = reactive<Record<string, boolean>>({})
-const blocksOpen = ref(false)
-const chaptersOpen = ref(true)
+const GLOSSARY_CATEGORY_LABELS: Record<GlossaryCategory, string> = {
+  architecture: 'Architecture',
+  math: 'Math & Diffusion',
+  metrics: 'Metrics & Outputs',
+  biology: 'Biology & Inputs',
+  systems: 'Systems & Kernels',
+}
 
-function selectModel(id: string, available: boolean) {
+const glossaryGroups = computed(() => {
+  const order: GlossaryCategory[] = ['architecture', 'math', 'metrics', 'biology', 'systems']
+  const map = new Map<GlossaryCategory, GlossaryEntry[]>()
+  for (const cat of order) map.set(cat, [])
+  for (const entry of GLOSSARY_ENTRIES) {
+    map.get(entry.category)?.push(entry)
+  }
+  return order
+    .map(cat => ({ category: cat, label: GLOSSARY_CATEGORY_LABELS[cat], entries: map.get(cat)! }))
+    .filter(g => g.entries.length > 0)
+})
+
+const collapsedGroups = reactive<Record<string, boolean>>({})
+const collapsedGlossaryGroups = reactive<Record<string, boolean>>({})
+const modelsOpen = ref(true)
+const chaptersOpen = ref(true)
+const blocksOpen = ref(false)
+const glossaryOpen = ref(false)
+
+const isCompareMode = computed(() => store.viewMode === 'compare')
+
+function compareHash(): string {
+  return `#${store.compareModels.map(m => getModelSlug(m.id)).join(',')}`
+}
+
+function selectModel(id: string, available: boolean, event?: MouseEvent) {
   if (!available) return
+  if (event?.shiftKey) {
+    store.selectCompareRange(id)
+    if (store.viewMode === 'compare') {
+      void navigateTo({ path: '/compare', hash: compareHash() })
+    }
+    return
+  }
+  if (event?.ctrlKey || event?.metaKey) {
+    store.toggleCompareModel(id)
+    if (store.viewMode === 'compare') {
+      void navigateTo({ path: '/compare', hash: compareHash() })
+    }
+    return
+  }
   store.setModel(id)
-  switcherOpen.value = false
+  if (store.viewMode === 'compare') store.setViewMode('split')
+  void navigateTo(`/${getModelSlug(id)}`)
+}
+
+function isModelHighlighted(id: string): boolean {
+  if (store.viewMode === 'compare') {
+    return store.compareSelectedIds.includes(id)
+  }
+  return id === store.activeModelId
 }
 
 function openStep(index: number) {
@@ -52,74 +98,23 @@ function inspectBlock(id: string) {
   emit('navigate')
 }
 
-function openGlossaryIndex() {
-  store.openGlossary('index')
+function openGlossaryTerm(termId: string) {
+  store.openGlossary(termId)
+  if (store.viewMode === 'canvas') store.setViewMode('split')
   emit('navigate')
 }
 </script>
 
 <template>
   <aside class="flex h-full w-[260px] flex-col bg-n-sidebar border-r border-n-border select-none">
-    <!-- Workspace / model switcher -->
-    <div ref="switcherRef" class="relative px-2 pt-2">
-      <button
-        type="button"
-        class="n-row w-full !text-n-text"
-        :aria-expanded="switcherOpen"
-        aria-haspopup="listbox"
-        @click="switcherOpen = !switcherOpen"
+    <!-- Workspace header -->
+    <div class="flex items-center gap-2 px-3 pb-1 pt-2.5">
+      <span
+        class="grid h-5 w-5 shrink-0 place-items-center rounded bg-n-text text-[11px] font-semibold text-n-bg"
       >
-        <span
-          class="grid h-5 w-5 shrink-0 place-items-center rounded bg-n-text text-[11px] font-semibold text-n-bg"
-        >
-          {{ store.activeModel.shortName.charAt(0) }}
-        </span>
-        <span class="truncate text-sm font-medium">{{ store.activeModel.name }}</span>
-        <span class="n-pill !h-[18px] !px-1.5 !text-[10px]">{{
-          store.activeModel.version.split('·')[0]?.trim()
-        }}</span>
-        <span class="i-lucide-chevrons-up-down ml-auto h-3.5 w-3.5 text-n-faint"></span>
-      </button>
-
-      <Transition name="n-pop">
-        <div
-          v-if="switcherOpen"
-          class="n-surface-float absolute left-2 right-2 top-[calc(100%+4px)] z-30 p-1"
-          role="listbox"
-        >
-          <p class="px-2 pb-1 pt-1.5 text-[11px] font-medium text-n-muted">Co-folding models</p>
-          <button
-            v-for="model in MODELS"
-            :key="model.id"
-            type="button"
-            role="option"
-            :aria-selected="model.id === store.activeModelId"
-            :aria-disabled="model.status !== 'available'"
-            class="n-row w-full text-left"
-            :class="
-              model.status !== 'available' && 'cursor-default! opacity-70 hover:bg-transparent!'
-            "
-            @click="selectModel(model.id, model.status === 'available')"
-          >
-            <span
-              class="grid h-6 w-6 shrink-0 place-items-center rounded border border-n-border bg-n-bg text-[11px] font-semibold text-n-text"
-            >
-              {{ model.shortName.charAt(0) }}
-            </span>
-            <span class="min-w-0 flex-1">
-              <span class="block truncate text-[13px] text-n-text">{{ model.name }}</span>
-              <span class="block truncate text-[11px] text-n-muted">{{ model.tagline }}</span>
-            </span>
-            <span v-if="model.status !== 'available'" class="n-pill !h-[18px] !text-[10px]"
-              >Soon</span
-            >
-            <span
-              v-else-if="model.id === store.activeModelId"
-              class="i-lucide-check h-3.5 w-3.5 text-n-text"
-            ></span>
-          </button>
-        </div>
-      </Transition>
+        C
+      </span>
+      <span class="truncate text-sm font-semibold text-n-text">Co-Fold Visualized</span>
     </div>
 
     <!-- Quick find -->
@@ -135,11 +130,70 @@ function openGlossaryIndex() {
     </div>
 
     <nav class="mt-3 min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label="Walkthrough chapters">
-      <!-- Chapters -->
+      <!-- Models -->
       <button
         type="button"
         class="group flex w-full items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-n-muted hover:bg-n-hover"
-        @click="chaptersOpen = !chaptersOpen"
+        @click="modelsOpen = !modelsOpen"
+      >
+        <span>Models</span>
+        <span class="ml-1 tabular-nums text-n-faint">{{ MODELS.length }}</span>
+        <span class="ml-1.5 text-[10px] font-normal text-n-faint">· Ctrl/Shift compare</span>
+        <span
+          class="i-lucide-chevron-right ml-auto h-3 w-3 transition-transform"
+          :class="[modelsOpen && 'rotate-90', !modelsOpen && 'opacity-0 group-hover:opacity-100']"
+        ></span>
+      </button>
+      <div class="n-collapse mb-3" :data-open="modelsOpen">
+        <div class="space-y-0.5 pt-0.5" role="listbox" aria-label="Folding models">
+          <button
+            v-for="model in MODELS"
+            :key="model.id"
+            type="button"
+            role="option"
+            :aria-selected="isModelHighlighted(model.id)"
+            :aria-disabled="model.status !== 'available'"
+            :title="
+              model.status === 'available'
+                ? 'Click to open · Ctrl/Cmd+Click or Shift+Click to compare'
+                : 'Coming soon'
+            "
+            class="n-row w-full text-left transition-colors"
+            :class="[
+              isModelHighlighted(model.id)
+                ? 'bg-[var(--n-callout-blue)] font-medium text-n-text ring-1 ring-inset ring-n-accent/30 hover:bg-[var(--n-callout-blue)]!'
+                : '',
+              model.status !== 'available' && 'cursor-default! opacity-60 hover:bg-transparent!',
+            ]"
+            @click="selectModel(model.id, model.status === 'available', $event)"
+          >
+            <span
+              class="grid h-4 w-4 shrink-0 place-items-center rounded text-[10px] font-semibold"
+              :class="
+                isModelHighlighted(model.id)
+                  ? 'bg-n-accent text-white'
+                  : 'border border-n-border bg-n-bg text-n-text'
+              "
+            >
+              {{ model.shortName.charAt(0) }}
+            </span>
+            <span class="min-w-0 flex-1 truncate text-[12.5px]">{{ model.name }}</span>
+            <span
+              class="n-pill shrink-0 !h-[17px] !px-1.5 !text-[10px]"
+              :class="isModelHighlighted(model.id) && '!border-n-accent/35 !text-n-accent'"
+              >{{ model.version.split('·')[0]?.trim() }}</span
+            >
+          </button>
+        </div>
+      </div>
+      <!-- Chapters -->
+      <button
+        type="button"
+        :disabled="isCompareMode"
+        :title="isCompareMode ? 'Walkthrough is unavailable in compare mode' : undefined"
+        class="group flex w-full items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-n-muted transition-opacity"
+        :class="isCompareMode ? 'cursor-not-allowed opacity-45' : 'hover:bg-n-hover'"
+        @click="!isCompareMode && (chaptersOpen = !chaptersOpen)"
       >
         <span>Walkthrough</span>
         <span class="ml-1 tabular-nums text-n-faint"
@@ -147,11 +201,11 @@ function openGlossaryIndex() {
         >
         <span
           class="i-lucide-chevron-right ml-auto h-3 w-3 opacity-0 transition-transform group-hover:opacity-100"
-          :class="chaptersOpen && 'rotate-90'"
+          :class="chaptersOpen && !isCompareMode && 'rotate-90'"
         ></span>
       </button>
 
-      <div class="n-collapse" :data-open="chaptersOpen">
+      <div class="n-collapse" :data-open="chaptersOpen && !isCompareMode">
         <div>
           <div v-for="group in groups" :key="group.name" class="mt-1">
             <button
@@ -196,17 +250,23 @@ function openGlossaryIndex() {
       <!-- Architecture blocks -->
       <button
         type="button"
-        class="group mt-4 flex w-full items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-n-muted hover:bg-n-hover"
-        @click="blocksOpen = !blocksOpen"
+        :disabled="isCompareMode"
+        :title="isCompareMode ? 'Architecture blocks are unavailable in compare mode' : undefined"
+        class="group mt-4 flex w-full items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-n-muted transition-opacity"
+        :class="isCompareMode ? 'cursor-not-allowed opacity-45' : 'hover:bg-n-hover'"
+        @click="!isCompareMode && (blocksOpen = !blocksOpen)"
       >
         <span>Architecture blocks</span>
         <span class="ml-1 tabular-nums text-n-faint">{{ store.activeModel.blocks.length }}</span>
         <span
           class="i-lucide-chevron-right ml-auto h-3 w-3 transition-transform"
-          :class="[blocksOpen && 'rotate-90', !blocksOpen && 'opacity-0 group-hover:opacity-100']"
+          :class="[
+            blocksOpen && !isCompareMode && 'rotate-90',
+            (!blocksOpen || isCompareMode) && 'opacity-0 group-hover:opacity-100',
+          ]"
         ></span>
       </button>
-      <div class="n-collapse" :data-open="blocksOpen">
+      <div class="n-collapse" :data-open="blocksOpen && !isCompareMode">
         <ul>
           <li
             v-for="block in store.activeModel.blocks"
@@ -259,17 +319,72 @@ function openGlossaryIndex() {
         </ul>
       </div>
 
-      <!-- Reference -->
-      <p class="mt-4 px-2 py-1 text-[11px] font-medium text-n-muted">Reference</p>
+      <!-- Glossary -->
       <button
         type="button"
-        class="n-row w-full text-left"
-        :data-active="Boolean(store.activeGlossaryTermId)"
-        @click="openGlossaryIndex"
+        :disabled="isCompareMode"
+        :title="isCompareMode ? 'Glossary is unavailable in compare mode' : undefined"
+        class="group mt-4 flex w-full items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-n-muted transition-opacity"
+        :class="isCompareMode ? 'cursor-not-allowed opacity-45' : 'hover:bg-n-hover'"
+        @click="!isCompareMode && (glossaryOpen = !glossaryOpen)"
       >
-        <span class="i-lucide-book-a h-4 w-4 shrink-0 opacity-80"></span>
-        <span class="truncate text-[13px]">Glossary &amp; Abbreviations</span>
+        <span>Glossary</span>
+        <span class="ml-1 tabular-nums text-n-faint">{{ GLOSSARY_ENTRIES.length }}</span>
+        <span
+          class="i-lucide-chevron-right ml-auto h-3 w-3 transition-transform"
+          :class="[
+            glossaryOpen && !isCompareMode && 'rotate-90',
+            (!glossaryOpen || isCompareMode) && 'opacity-0 group-hover:opacity-100',
+          ]"
+        ></span>
       </button>
+      <div class="n-collapse" :data-open="glossaryOpen && !isCompareMode">
+        <div>
+          <button
+            type="button"
+            class="n-row mt-0.5 w-full text-left"
+            :data-active="store.activeGlossaryTermId === 'index'"
+            @click="openGlossaryTerm('index')"
+          >
+            <span class="i-lucide-book-a h-4 w-4 shrink-0 opacity-80"></span>
+            <span class="truncate text-[13px]">All Terms &amp; Abbreviations</span>
+          </button>
+
+          <div v-for="gGroup in glossaryGroups" :key="gGroup.category" class="mt-1">
+            <button
+              type="button"
+              class="group flex w-full items-center gap-1 rounded px-2 py-[3px] text-left text-[12px] text-n-faint hover:bg-n-hover hover:text-n-muted"
+              @click="
+                collapsedGlossaryGroups[gGroup.category] = !collapsedGlossaryGroups[gGroup.category]
+              "
+            >
+              <span
+                class="i-lucide-chevron-right h-3 w-3 shrink-0 transition-transform duration-150"
+                :class="!collapsedGlossaryGroups[gGroup.category] && 'rotate-90'"
+              ></span>
+              <span class="truncate">{{ gGroup.label }}</span>
+              <span class="ml-auto tabular-nums text-[10.5px] text-n-faint">{{
+                gGroup.entries.length
+              }}</span>
+            </button>
+            <div class="n-collapse" :data-open="!collapsedGlossaryGroups[gGroup.category]">
+              <ul>
+                <li v-for="entry in gGroup.entries" :key="entry.id">
+                  <button
+                    type="button"
+                    class="n-row w-full pl-5 text-left"
+                    :data-active="store.activeGlossaryTermId === entry.id"
+                    :title="entry.fullName"
+                    @click="openGlossaryTerm(entry.id)"
+                  >
+                    <span class="min-w-0 flex-1 truncate text-[12.5px]">{{ entry.term }}</span>
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
     </nav>
 
     <!-- Footer -->

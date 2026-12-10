@@ -127,8 +127,7 @@ export const simplefold2Model: FoldingModelSpec = {
       },
       description:
         'Encodes multi-chain biomolecular queries (proteins, RNA, DNA, small molecules, ions) with residue type flags, a 256-d covalent bond-graph Laplacian (`token_bonds_laplacian`), 4-class ligand R/S chirality one-hot features, and Fourier-encoded reference conformer coordinates (`ref_pos`).',
-      formula:
-        'f_{\\text{res}} = [\\text{mol\\_flags} \\;\\|\\; \\text{restype} \\;\\|\\; \\text{PLM} \\;\\|\\; \\text{BondLap}_{256} \\;\\|\\; \\text{Chiral}_4]',
+      formula: 'f_res = [mol_flags  ‖  restype  ‖  PLM  ‖  BondLap_256  ‖  Chiral_4]',
       params: {
         'Bond Laplacian': 256,
         Chirality: '4-class R/S one-hot',
@@ -179,8 +178,7 @@ export const simplefold2Model: FoldingModelSpec = {
       wavePhase: 0.2,
       description:
         'Frozen E1-600M protein language model conditioned on up to `n_msa = 8` homologous sequences (or single sequence when no MSA is available). Exposes 31 hidden layer states (`1280-d`) collapsed by learned softmax weights `esm_combine[0]` and RMS-normalized before fusion.',
-      formula:
-        'e_{\\text{E1}} = \\text{RMSNorm}\\Big(\\sum_{\\ell=1}^{31} \\text{softmax}(w^{(0)})_\\ell H_{\\text{E1}}^{(\\ell)}\\Big)',
+      formula: 'e_E1 = RMSNorm(∑_ℓ=1^31 softmax(w^(0))_ℓ H_E1^(ℓ))',
       params: {
         Model: 'E1-600m_msa',
         'Layers × Dim': '31 × 1280',
@@ -230,8 +228,7 @@ export const simplefold2Model: FoldingModelSpec = {
       labelPlacement: 'bottom',
       description:
         'Frozen 6B-parameter ESMC encoder (`esmc_6b_fullseq`, 80 layers, 40 heads, `2560-d`) run in bf16. All 81 hidden states are mixed with learned softmax weights `esm_combine[1]`, RMS-normalized, and concatenated with E1-600M (`1280 + 2560 = 3840-d`) to supply evolutionary representations without any 2D pairformer.',
-      formula:
-        'e_{\\text{fused}} = [e_{\\text{E1}} \\;\\|\\; e_{\\text{ESMC-6B}}] \\in \\mathbb{R}^{T \\times 3840}',
+      formula: 'e_fused = [e_E1  ‖  e_ESMC-6B] ∈ ℝ^(T × 3840)',
       params: {
         Model: 'esmc_6b_fullseq',
         'Layers × Dim': '80 × 2560 (40 heads)',
@@ -293,8 +290,7 @@ export const simplefold2Model: FoldingModelSpec = {
       },
       description:
         'A pure 20-layer standard Transformer (`hidden_size = 2048`, 32 heads, QK-Norm, 4D `NDimRoPE`, `mlp_ratio = 4.0`) operating strictly on 1D token sequences — zero O(L³) triangle operations or 2D pair tensors. Runs **once** per structure and is cached by `SimpleFoldSampler` across all 200 sampling steps.',
-      formula:
-        'h_{\\text{enc}} = \\text{Transformer}_{20}\\big(W_{\\text{in}}[f_{\\text{res}}, e_{\\text{fused}}, \\text{BondLap}, \\text{Chiral}],\\; \\text{4D-RoPE}\\big)',
+      formula: 'h_enc = Transformer_20(W_in[f_res, e_fused, BondLap, Chiral],  4D-RoPE)',
       params: {
         Depth: 20,
         'Hidden Size': 2048,
@@ -353,8 +349,7 @@ export const simplefold2Model: FoldingModelSpec = {
       wavePhase: 0.52,
       description:
         'Embeds Fourier-encoded noised coordinates `y` and reference conformers `ref_pos`, runs 2 local Flex-Attention `DiTBlock` layers (`768-d`, 12 heads, `32×128` windows), mean-pools atom latents into tokens, and concatenates Fourier-embedded token self-conditioning (`sc_concat_proj`) from the previous step’s clean estimate.',
-      formula:
-        'z_{\\text{tok}} = \\text{SelfCond}\\big(\\text{MeanPool}_{a \\to t}(\\text{AtomEnc}_2(y_t, r_{\\text{ref}})),\\; \\hat{x}_{t-1}\\big)',
+      formula: 'z_tok = SelfCond(MeanPool_{a→t}(AtomEnc_2(y_t, r_ref)),  x̂_t-1)',
       params: {
         Depth: 2,
         'Hidden Size': '768 (12 heads)',
@@ -413,8 +408,7 @@ export const simplefold2Model: FoldingModelSpec = {
       },
       description:
         'The core 28-layer DiT Flow Trunk (`hidden_size = 2048`, 32 heads, QK-Norm, 4D `NDimRoPE`). Concatenates the noisy token latent with the cached 20-layer `encoding_latent`, projects back to 2048-d, and refines global 3D geometry conditioned on Fourier flow time `t` and sequence length via AdaLN-Zero.',
-      formula:
-        'z_{\\text{flow}} = \\text{DiT}_{28}\\big(W_p[z_{\\text{tok}} \\;\\|\\; h_{\\text{enc}}],\\; c(t, L),\\; \\text{4D-RoPE}\\big)',
+      formula: 'z_flow = DiT_28(W_p[z_tok  ‖  h_enc],  c(t, L),  4D-RoPE)',
       params: {
         Depth: 28,
         'Hidden Size': 2048,
@@ -466,8 +460,7 @@ export const simplefold2Model: FoldingModelSpec = {
       labelPlacement: 'bottom',
       description:
         'Broadcasts 2048-d token flow latents back to all heavy atoms, adds the long atom-level skip connection from `Atom Encoder`, runs 6 Flex-Attention `DiTBlock` layers (`768-d`, 12 heads), and predicts the continuous flow-matching velocity `v(y, t) ∈ ℝ^{N_atom × 3}` via `AdaLNOutputModule`.',
-      formula:
-        'v(y_t, t) = \\text{AdaLNOut}\\big(\\text{AtomDec}_6(\\text{Ungroup}(z_{\\text{flow}}) + a_{\\text{skip}},\\; c_t)\\big)',
+      formula: 'v(y_t, t) = AdaLNOut(AtomDec_6(Ungroup(z_flow) + a_skip,  c_t))',
       params: {
         Depth: 6,
         'Hidden Size': '768 (12 heads)',
@@ -515,7 +508,7 @@ export const simplefold2Model: FoldingModelSpec = {
       wavePhase: 0.82,
       description:
         'Drives AF3’s 200-step Karras stochastic churn sampler (`σ ∈ [160, 4e-4]`, `σ_data = 16`, `γ_0 = 0.8`, `η = 1.5`) directly from the flow-matching velocity `v(y, t)` via the exact change of variables `t = 1/(1 + σ_r)`, `D(x; σ_r) = y + (1 - t)·v(y, t)`, feeding back the centered denoised estimate for token-level self-conditioning.',
-      formula: 't = \\frac{1}{1 + \\sigma_r}, \\quad D(x; \\sigma_r) = y + (1 - t)\\,v(y, t)',
+      formula: 't = 1 / (1 + σ_r),   D(x; σ_r) = y + (1 - t) v(y, t)',
       params: {
         Steps: 200,
         'Karras Ladder': 'σ_max=160, σ_min=4e-4, ρ=7',
@@ -567,8 +560,7 @@ export const simplefold2Model: FoldingModelSpec = {
       wavePhase: 0.9,
       description:
         'Because SimpleFold2’s structure predictor has no pair representation, `ConfidenceHead` (3.5B total with trunk at `t = 1`) constructs its own compact `pair_rank = 64` pair track from the trunk latents + binned inter-token distances (`3.25–52.0 Å`), refining it over 4 blocks with Triangle Multiplicative Updates and pair-biased 2048-d Transformer blocks to predict per-atom `pLDDT`, `PAE`, `PDE`, `Distogram`, `pTM`, and `ipTM`.',
-      formula:
-        'z^{(0)} = W_a s + W_b s^\\top + W_d\\,\\text{bins}(d(x_{\\text{pred}})) \\in \\mathbb{R}^{T \\times T \\times 64}',
+      formula: 'z^(0) = W_a s + W_b sᵀ + W_d bins(d(x_pred)) ∈ ℝ^(T × T × 64)',
       params: {
         Depth: 4,
         'Token / Pair Dim': '2048 / rank 64',

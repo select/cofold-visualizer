@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
+import { navigateTo } from '#app'
 import CompareViewportCard from '~/components/CompareViewportCard.vue'
+import { MODELS, getModelSlug } from '~/models/registry'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 
 const store = useVisualizerStore()
+const availableModelCount = computed(() => MODELS.filter(m => m.status === 'available').length)
 
 const hoveredModelId = ref<string | null>(null)
 const resetNonces = reactive<Record<string, number>>({})
@@ -21,6 +24,7 @@ function resetAllCameras() {
 function openModel(modelId: string) {
   store.setModel(modelId)
   store.setViewMode('split')
+  void navigateTo(`/${getModelSlug(modelId)}`)
 }
 </script>
 
@@ -56,6 +60,15 @@ function openModel(modelId: string) {
             </h2>
           </div>
           <div class="flex shrink-0 items-center gap-1">
+            <button
+              v-if="store.compareModels.length < availableModelCount"
+              type="button"
+              class="n-btn n-btn-sm h-6 px-2 text-[11px]"
+              title="Show all available models"
+              @click="store.selectAllCompareModels()"
+            >
+              All ({{ availableModelCount }})
+            </button>
             <button
               type="button"
               class="n-btn n-btn-icon h-6 w-6"
@@ -122,6 +135,20 @@ function openModel(modelId: string) {
               </div>
 
               <div class="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  class="n-btn n-btn-icon h-6 w-6 disabled:cursor-not-allowed disabled:opacity-30"
+                  :disabled="store.compareModels.length <= 2"
+                  :aria-label="`Remove ${model.name} from compare`"
+                  :title="
+                    store.compareModels.length <= 2
+                      ? 'At least 2 models required'
+                      : 'Remove from compare'
+                  "
+                  @click="store.toggleCompareModel(model.id)"
+                >
+                  <span class="i-lucide-x h-3.5 w-3.5"></span>
+                </button>
                 <button
                   type="button"
                   class="n-btn n-btn-icon h-6 w-6 disabled:cursor-not-allowed disabled:opacity-30"

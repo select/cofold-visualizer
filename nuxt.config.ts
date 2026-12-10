@@ -7,7 +7,22 @@ const siteDescription = 'An interactive 3D walkthrough of the OpenFold3 co-foldi
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
-  ssr: true,
+  ssr: false,
+
+  nitro: {
+    prerender: {
+      routes: [
+        '/',
+        '/compare',
+        '/openfold-3',
+        '/openfold-2',
+        '/protenix',
+        '/boltz-2',
+        '/esmfold',
+        '/simplefold-2',
+      ],
+    },
+  },
 
   typescript: {
     typeCheck: false,

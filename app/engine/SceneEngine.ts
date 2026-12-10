@@ -73,6 +73,7 @@ export interface SceneEngineCallbacks {
   onHoverSubcomponent?: (meta: SubcomponentMeta | null) => void
   onToggleStackMulti?: (blockId: string, multi: boolean) => void
   onOverviewPauseChange?: (remainingSeconds: number, totalSeconds: number) => void
+  onBackgroundClick?: () => void
 }
 
 interface BlockVisual {
@@ -1961,8 +1962,21 @@ export class SceneEngine {
       toBlock.group.position.z - 0.1
     )
     const archY = Math.max(9.4, fromBlock.group.position.y + fromSy / 2 + 3.2)
-    const dropX = end.x - 4.4
+    let maxUpstreamRightX = -Infinity
+    if (this.currentModel) {
+      for (const e of this.currentModel.edges) {
+        if (e.to === toBlock.spec.id && e.kind !== 'recycle') {
+          const up = this.blockVisuals.get(e.from)
+          if (up) {
+            maxUpstreamRightX = Math.max(maxUpstreamRightX, this.getBlockRightFaceX(up))
+          }
+        }
+      }
+    }
+    const minClearDropX = Number.isFinite(maxUpstreamRightX) ? maxUpstreamRightX + 1.1 : -Infinity
+    const dropX = Math.min(end.x - 1.8, Math.max(end.x - 4.4, minClearDropX))
     const midX = (start.x + dropX) * 0.5
+    const approachHandleX = end.x - Math.min(1.4, Math.max(0.6, (end.x - dropX) * 0.45))
     return [
       new THREE.CubicBezierCurve3(
         start,
@@ -1979,7 +1993,7 @@ export class SceneEngine {
       new THREE.CubicBezierCurve3(
         new THREE.Vector3(dropX, end.y + 2.4, -0.5),
         new THREE.Vector3(dropX, end.y, end.z),
-        new THREE.Vector3(end.x - 1.4, end.y, end.z),
+        new THREE.Vector3(approachHandleX, end.y, end.z),
         end
       ),
     ]
@@ -2018,17 +2032,21 @@ export class SceneEngine {
       )
       const dx = start.x - mergeSeg.v0.x
       const isDownstreamMerge = dx > 3.0
-      const mergeU = isDownstreamMerge ? 0.9 : 0.44
-      const mergePt = mergeSeg.getPoint(mergeU)
-      const mergeTan = mergeSeg.getTangent(mergeU).normalize()
+      const isUpstreamMerge = dx < -3.0
 
-      if (isDownstreamMerge) {
-        // Exact same elevation as the flat top rail at mergeU=0.90 (tangent ≈ -X),
-        // giving a monotonic rounded 90° rise + flat horizontal merge with zero kink.
+      if (isUpstreamMerge) {
+        // Merge onto the top horizontal rail (mainSegs[1]) so upstream blocks
+        // rise cleanly above intermediate blocks without shooting rightward through them.
+        const railSeg = mainSegs[1]!
+        const spanX = Math.max(1e-3, railSeg.v0.x - railSeg.v3.x)
+        const targetRailX = Math.min(railSeg.v0.x, Math.max(railSeg.v3.x, start.x - 1.5))
+        const railU = THREE.MathUtils.clamp((railSeg.v0.x - targetRailX) / spanX, 0.08, 0.65)
+        const mergePt = railSeg.getPoint(railU)
+        const mergeTan = railSeg.getTangent(railU).normalize()
         const railY = mergePt.y
         const railZ = mergePt.z
-        const cornerR = Math.min(2.6, Math.max(1.4, (railY - start.y) * 0.32))
-        const shoulder = new THREE.Vector3(start.x - cornerR * 0.5, railY, railZ)
+        const cornerR = Math.min(2.2, Math.max(1.2, (railY - start.y) * 0.24))
+        const shoulder = new THREE.Vector3(start.x + cornerR * 0.35, railY - 0.35, railZ)
         beziers = [
           new THREE.CubicBezierCurve3(
             start,
@@ -2037,33 +2055,66 @@ export class SceneEngine {
               start.y,
               THREE.MathUtils.lerp(start.z, railZ, 0.45)
             ),
-            new THREE.Vector3(start.x + cornerR * 0.9, railY, railZ),
+            new THREE.Vector3(start.x + cornerR * 0.9, railY - 1.2, railZ),
             shoulder
           ),
           new THREE.CubicBezierCurve3(
             shoulder,
-            new THREE.Vector3(THREE.MathUtils.lerp(shoulder.x, mergePt.x, 0.45), railY, railZ),
+            new THREE.Vector3(shoulder.x - 0.9, railY, railZ),
             mergePt
               .clone()
-              .addScaledVector(mergeTan, -Math.min(3.0, shoulder.distanceTo(mergePt) * 0.35)),
+              .addScaledVector(mergeTan, -Math.min(2.6, shoulder.distanceTo(mergePt) * 0.45)),
             mergePt
           ),
         ]
       } else {
-        const span = Math.max(1.5, start.distanceTo(mergePt))
-        const handleLen = Math.min(3.4, span * 0.38)
-        beziers = [
-          new THREE.CubicBezierCurve3(
-            start,
-            new THREE.Vector3(
-              start.x + handleLen,
-              start.y,
-              THREE.MathUtils.lerp(start.z, mergePt.z, 0.25)
+        const mergeU = isDownstreamMerge ? 0.9 : 0.44
+        const mergePt = mergeSeg.getPoint(mergeU)
+        const mergeTan = mergeSeg.getTangent(mergeU).normalize()
+
+        if (isDownstreamMerge) {
+          // Exact same elevation as the flat top rail at mergeU=0.90 (tangent ≈ -X),
+          // giving a monotonic rounded 90° rise + flat horizontal merge with zero kink.
+          const railY = mergePt.y
+          const railZ = mergePt.z
+          const cornerR = Math.min(2.6, Math.max(1.4, (railY - start.y) * 0.32))
+          const shoulder = new THREE.Vector3(start.x - cornerR * 0.5, railY, railZ)
+          beziers = [
+            new THREE.CubicBezierCurve3(
+              start,
+              new THREE.Vector3(
+                start.x + cornerR,
+                start.y,
+                THREE.MathUtils.lerp(start.z, railZ, 0.45)
+              ),
+              new THREE.Vector3(start.x + cornerR * 0.9, railY, railZ),
+              shoulder
             ),
-            mergePt.clone().addScaledVector(mergeTan, -handleLen * 0.85),
-            mergePt
-          ),
-        ]
+            new THREE.CubicBezierCurve3(
+              shoulder,
+              new THREE.Vector3(THREE.MathUtils.lerp(shoulder.x, mergePt.x, 0.45), railY, railZ),
+              mergePt
+                .clone()
+                .addScaledVector(mergeTan, -Math.min(3.0, shoulder.distanceTo(mergePt) * 0.35)),
+              mergePt
+            ),
+          ]
+        } else {
+          const span = Math.max(1.5, start.distanceTo(mergePt))
+          const handleLen = Math.min(3.4, span * 0.38)
+          beziers = [
+            new THREE.CubicBezierCurve3(
+              start,
+              new THREE.Vector3(
+                start.x + handleLen,
+                start.y,
+                THREE.MathUtils.lerp(start.z, mergePt.z, 0.25)
+              ),
+              mergePt.clone().addScaledVector(mergeTan, -handleLen * 0.85),
+              mergePt
+            ),
+          ]
+        }
       }
     }
 
@@ -3536,6 +3587,8 @@ export class SceneEngine {
     const hitId = (topHit?.userData?.blockId as string | undefined) ?? null
     if (hitId) {
       this.callbacks.onSelectBlock?.(hitId)
+    } else if (this.callbacks.onBackgroundClick) {
+      this.callbacks.onBackgroundClick()
     } else {
       this.callbacks.onSelectBlock?.(null)
       this.callbacks.onSelectSubcomponent?.(null)

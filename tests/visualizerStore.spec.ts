@@ -162,4 +162,19 @@ describe('useVisualizerStore', () => {
     store.selectOutput(null)
     expect(store.isFlowPlaying).toBe(true)
   })
+
+  it('extends and retracts all duplicated stack blocks via toggleAllStacksMulti', () => {
+    const store = useVisualizerStore()
+    store.setDetailLevel('detailed')
+    expect(store.stackableBlockIds.length).toBeGreaterThan(0)
+    expect(store.allStacksExpanded).toBe(false)
+
+    store.toggleAllStacksMulti()
+    expect(store.allStacksExpanded).toBe(true)
+    expect(store.expandedStackBlockIds).toEqual(store.stackableBlockIds)
+
+    store.toggleAllStacksMulti()
+    expect(store.allStacksExpanded).toBe(false)
+    expect(store.expandedStackBlockIds).toEqual([])
+  })
 })

@@ -1,9 +1,26 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { onClickOutside } from '@vueuse/core'
+import { navigateTo } from '#app'
+import { MODELS, getModelSlug } from '~/models/registry'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 import type { VisualizerViewMode } from '~/stores/useVisualizerStore'
 
 const store = useVisualizerStore()
+
+const modelMenuOpen = ref(false)
+const modelMenuRef = ref<HTMLElement | null>(null)
+onClickOutside(modelMenuRef, () => {
+  modelMenuOpen.value = false
+})
+
+function switchModel(id: string, available: boolean) {
+  if (!available) return
+  store.setModel(id)
+  if (store.viewMode === 'compare') store.setViewMode(lastSingleMode.value)
+  modelMenuOpen.value = false
+  void navigateTo(`/${getModelSlug(id)}`)
+}
 
 const detailLevels: Array<{ id: 'simplified' | 'detailed'; label: string; icon: string }> = [
   { id: 'simplified', label: 'Simplified', icon: 'i-lucide-layers' },
@@ -29,14 +46,6 @@ watch(
   },
   { immediate: true }
 )
-
-function toggleCompareMode() {
-  if (store.viewMode === 'compare') {
-    store.setViewMode(lastSingleMode.value)
-  } else {
-    store.setViewMode('compare')
-  }
-}
 
 const leaf = computed(() => {
   if (store.viewMode === 'compare') {
@@ -81,13 +90,58 @@ const leaf = computed(() => {
     <nav class="flex min-w-0 flex-1 items-center text-[13px]" aria-label="Breadcrumb">
       <span class="hidden truncate rounded px-1.5 py-0.5 text-n-muted sm:inline">Co-Fold</span>
       <span class="hidden px-0.5 text-n-faint sm:inline">/</span>
-      <button
-        type="button"
-        class="hidden shrink-0 truncate rounded px-1.5 py-0.5 text-n-muted hover:bg-n-hover sm:inline"
-        @click="store.goToStep(0)"
-      >
-        {{ store.activeModel.name }}
-      </button>
+      <div ref="modelMenuRef" class="relative hidden shrink-0 sm:block">
+        <button
+          type="button"
+          class="flex items-center gap-1 rounded px-1.5 py-0.5 font-medium text-n-text hover:bg-n-hover"
+          :aria-expanded="modelMenuOpen"
+          aria-haspopup="listbox"
+          title="Switch folding model"
+          @click="modelMenuOpen = !modelMenuOpen"
+        >
+          <span>{{ store.activeModel.name }}</span>
+          <span class="i-lucide-chevrons-up-down h-3 w-3 text-n-faint"></span>
+        </button>
+
+        <Transition name="n-pop">
+          <div
+            v-if="modelMenuOpen"
+            class="n-surface-float absolute left-0 top-[calc(100%+4px)] z-40 w-[260px] p-1"
+            role="listbox"
+            aria-label="Switch folding model"
+          >
+            <p class="px-2 pb-1 pt-1 text-[11px] font-medium text-n-muted">Switch folding model</p>
+            <button
+              v-for="model in MODELS"
+              :key="model.id"
+              type="button"
+              role="option"
+              :aria-selected="model.id === store.activeModelId"
+              :aria-disabled="model.status !== 'available'"
+              class="n-row w-full text-left"
+              :class="[
+                model.id === store.activeModelId && 'bg-n-hover font-medium',
+                model.status !== 'available' && 'cursor-default! opacity-70 hover:bg-transparent!',
+              ]"
+              @click="switchModel(model.id, model.status === 'available')"
+            >
+              <span
+                class="grid h-5 w-5 shrink-0 place-items-center rounded border border-n-border bg-n-bg text-[10px] font-semibold text-n-text"
+              >
+                {{ model.shortName.charAt(0) }}
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-[12.5px] text-n-text">{{ model.name }}</span>
+                <span class="block truncate text-[10.5px] text-n-muted">{{ model.tagline }}</span>
+              </span>
+              <span
+                v-if="model.id === store.activeModelId"
+                class="i-lucide-check h-3.5 w-3.5 shrink-0 text-n-text"
+              ></span>
+            </button>
+          </div>
+        </Transition>
+      </div>
       <span class="hidden px-0.5 text-n-faint sm:inline">/</span>
       <template v-if="store.selectedBlock && store.activeStep">
         <button
@@ -143,6 +197,29 @@ const leaf = computed(() => {
           {{ dl.label }}
         </button>
       </div>
+      <button
+        v-if="store.detailLevel === 'detailed' && store.stackableBlockIds.length > 0"
+        type="button"
+        class="flex h-7 items-center gap-1.5 rounded-md border border-n-border bg-n-bg px-2 text-[12px] font-medium transition-colors"
+        :class="
+          store.allStacksExpanded
+            ? 'border-n-accent/40 bg-[var(--n-callout-blue)] text-n-accent hover:bg-n-hover'
+            : 'text-n-muted hover:bg-n-hover hover:text-n-text'
+        "
+        :aria-pressed="store.allStacksExpanded"
+        :title="
+          store.allStacksExpanded ? 'Retract all duplicated blocks' : 'Extend all duplicated blocks'
+        "
+        @click="store.toggleAllStacksMulti()"
+      >
+        <span
+          :class="
+            store.allStacksExpanded ? 'i-lucide-fold-horizontal' : 'i-lucide-unfold-horizontal'
+          "
+          class="h-3.5 w-3.5"
+        ></span>
+        {{ store.allStacksExpanded ? 'Retract Stacks' : 'Extend Stacks' }}
+      </button>
     </div>
 
     <button
@@ -204,23 +281,6 @@ const leaf = computed(() => {
         "
         class="h-4 w-4"
       ></span>
-    </button>
-
-    <button
-      type="button"
-      :aria-pressed="store.viewMode === 'compare'"
-      aria-label="Compare all models"
-      title="Compare all models side-by-side"
-      class="flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors"
-      :class="
-        store.viewMode === 'compare'
-          ? 'border-n-border bg-n-hover text-n-text shadow-[0_1px_2px_rgba(15,15,15,0.1)]'
-          : 'border-n-border bg-n-bg text-n-muted hover:bg-n-hover hover:text-n-text'
-      "
-      @click="toggleCompareMode()"
-    >
-      <span class="i-lucide-rows-3 h-3.5 w-3.5"></span>
-      <span class="hidden sm:inline">Compare</span>
     </button>
 
     <div class="mx-0.5 hidden h-4 w-px bg-n-border sm:block"></div>

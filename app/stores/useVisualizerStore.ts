@@ -44,6 +44,7 @@ export const useVisualizerStore = defineStore('visualizer', {
     cameraResetNonce: 0,
     viewMode: 'split' as VisualizerViewMode,
     compareOrder: MODELS.filter(m => m.status === 'available').map(m => m.id) as string[],
+    compareSelectedIds: MODELS.filter(m => m.status === 'available').map(m => m.id) as string[],
     expandedBlockIds: [] as string[],
     expandedStackBlockIds: [] as string[],
     selectedCifId: CIF_PRESETS[0]!.id as string,
@@ -77,7 +78,9 @@ export const useVisualizerStore = defineStore('visualizer', {
         }
       }
       for (const m of byId.values()) ordered.push(m)
-      return ordered
+      const selected = new Set(state.compareSelectedIds)
+      const filtered = ordered.filter(m => selected.has(m.id))
+      return filtered.length >= 2 ? filtered : ordered
     },
 
     activeStep(): WalkthroughStep | null {
@@ -136,8 +139,19 @@ export const useVisualizerStore = defineStore('visualizer', {
       return (id: string) => this.expandedBlockIds.includes(id)
     },
 
+    stackableBlockIds(): string[] {
+      return this.activeModel.blocks
+        .filter(b => Boolean(b.detailedSpec) && (b.stackCount ?? 1) > 1)
+        .map(b => b.id)
+    },
+
     isBlockStackMulti(): (id: string) => boolean {
       return (id: string) => this.expandedStackBlockIds.includes(id)
+    },
+
+    allStacksExpanded(): boolean {
+      const ids = this.stackableBlockIds
+      return ids.length > 0 && ids.every(id => this.expandedStackBlockIds.includes(id))
     },
 
     expandedCount(state): number {
@@ -392,7 +406,67 @@ export const useVisualizerStore = defineStore('visualizer', {
     },
 
     setViewMode(mode: VisualizerViewMode) {
+      if (mode === 'compare' && this.compareSelectedIds.length < 2) {
+        this.compareSelectedIds = MODELS.filter(m => m.status === 'available').map(m => m.id)
+      }
       this.viewMode = mode
+    },
+
+    toggleCompareModel(modelId: string) {
+      const target = getModelById(modelId)
+      if (!target || target.status !== 'available') return
+
+      if (this.viewMode !== 'compare') {
+        if (modelId === this.activeModelId) {
+          this.compareSelectedIds = MODELS.filter(m => m.status === 'available').map(m => m.id)
+        } else {
+          this.compareSelectedIds = [this.activeModelId, modelId]
+        }
+        this.viewMode = 'compare'
+        return
+      }
+
+      if (this.compareSelectedIds.includes(modelId)) {
+        if (this.compareSelectedIds.length <= 2) return
+        this.compareSelectedIds = this.compareSelectedIds.filter(id => id !== modelId)
+      } else {
+        this.compareSelectedIds = [...this.compareSelectedIds, modelId]
+      }
+    },
+
+    selectCompareRange(targetId: string) {
+      const available = MODELS.filter(m => m.status === 'available')
+      const anchorIdx = available.findIndex(m => m.id === this.activeModelId)
+      const targetIdx = available.findIndex(m => m.id === targetId)
+      if (anchorIdx === -1 || targetIdx === -1) return
+      const start = Math.min(anchorIdx, targetIdx)
+      const end = Math.max(anchorIdx, targetIdx)
+      const rangeIds = available.slice(start, end + 1).map(m => m.id)
+      if (rangeIds.length < 2) return
+      this.compareSelectedIds = rangeIds
+      this.viewMode = 'compare'
+    },
+
+    selectAllCompareModels() {
+      this.compareSelectedIds = MODELS.filter(m => m.status === 'available').map(m => m.id)
+    },
+
+    setCompareModels(modelIds: string[]) {
+      const available = MODELS.filter(m => m.status === 'available').map(m => m.id)
+      const availableSet = new Set(available)
+      const unique: string[] = []
+      for (const id of modelIds) {
+        if (availableSet.has(id) && !unique.includes(id)) {
+          unique.push(id)
+        }
+      }
+      if (unique.length < 2) {
+        this.compareSelectedIds = available
+      } else {
+        this.compareSelectedIds = unique
+        this.compareOrder = [...unique, ...available.filter(id => !unique.includes(id))]
+      }
+      this.viewMode = 'compare'
     },
 
     moveCompareModel(modelId: string, direction: 'up' | 'down') {
@@ -425,7 +499,9 @@ export const useVisualizerStore = defineStore('visualizer', {
     },
 
     resetCompareOrder() {
-      this.compareOrder = MODELS.filter(m => m.status === 'available').map(m => m.id)
+      const allIds = MODELS.filter(m => m.status === 'available').map(m => m.id)
+      this.compareOrder = allIds
+      this.compareSelectedIds = allIds
     },
 
     toggleBlockExpanded(id: string) {
@@ -479,6 +555,18 @@ export const useVisualizerStore = defineStore('visualizer', {
 
     toggleBlockStackMulti(id: string) {
       this.setBlockStackMulti(id, !this.expandedStackBlockIds.includes(id))
+    },
+
+    toggleAllStacksMulti() {
+      if (this.allStacksExpanded) {
+        this.expandedStackBlockIds = []
+        return
+      }
+      const stackIds = this.stackableBlockIds
+      const expanded = new Set(this.expandedBlockIds)
+      for (const id of stackIds) expanded.add(id)
+      this.expandedBlockIds = [...expanded]
+      this.expandedStackBlockIds = [...stackIds]
     },
 
     expandAllBlocks() {

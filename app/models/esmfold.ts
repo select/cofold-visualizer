@@ -146,8 +146,7 @@ export const esmfoldModel: FoldingModelSpec = {
       },
       description:
         'Single amino acid sequence tokenized in AF2 residue order (`restype_order_with_x`) and remapped via `_af2_idx_to_esm_idx` to the ESM-2 alphabet, alongside residue indices `residx` and optional masking pattern. No evolutionary MSA search or template retrieval is performed.',
-      formula:
-        '\\text{esmaa} = \\text{af2\\_to\\_esm}[\\text{aa}], \\quad \\text{residx} = [0, 1, \\dots, L-1]',
+      formula: 'esmaa = af2_to_esm[aa],   residx = [0, 1, …, L-1]',
       params: {
         Vocab: '23 tokens (20 AA + pad/unk/mask)',
         MSA: 'None (single-sequence)',
@@ -210,8 +209,7 @@ export const esmfoldModel: FoldingModelSpec = {
       },
       description:
         'Frozen fp16 `esm2_t36_3B_UR50D` encoder pretrained with masked language modeling across ~65M UniRef50 sequences. Its 36 Pre-LN Rotary Position Embedding (RoPE) Transformer layers implicitly encode evolutionary co-variation and contact statistics directly from a single sequence, returning all 37 hidden layer representations (`layer 0..36`).',
-      formula:
-        'H^{(\\ell)} = \\text{TransformerLayer}_\\text{RoPE}(H^{(\\ell-1)}), \\quad \\ell = 1 \\dots 36',
+      formula: 'H^(ℓ) = TransformerLayer_RoPE(H^(ℓ-1)),   ℓ = 1 … 36',
       params: {
         Checkpoint: 'esm2_t36_3B_UR50D',
         Layers: 36,
@@ -281,8 +279,7 @@ export const esmfoldModel: FoldingModelSpec = {
       wavePhase: 0.34,
       description:
         'Collapses all 37 ESM-2 layer outputs via a learned softmax combination `esm_s_combine` into `[B, L, 2560]`, projects into the trunk sequence dimension (`c_s = 1024`) through a 2-layer ReLU MLP (`esm_s_mlp`), and adds a learned amino acid token embedding `embedding(aa)`.',
-      formula:
-        's_s^{(0)} = \\text{MLP}\\Big(\\sum_{\\ell=0}^{36} \\text{softmax}(w)_\\ell H^{(\\ell)}\\Big) + \\text{Embed}(\\text{aa})',
+      formula: 's_s^(0) = MLP(∑_ℓ=0^36 softmax(w)_ℓ H^(ℓ)) + Embed(aa)',
       params: {
         'Input Dim': '37 × 2560',
         'Output c_s': 1024,
@@ -336,8 +333,7 @@ export const esmfoldModel: FoldingModelSpec = {
       labelPlacement: 'bottom',
       description:
         'Initializes the pairwise state `s_z_0` (`[B, L, L, 128]`, zero-initialized by default in `esmfold_v1`) and adds `RelativePosition` binned sequence-separation embeddings (`i - j` clipped to `[-32, +32]` plus an out-of-range bin) at the start of every trunk pass.',
-      formula:
-        'z_{ij}^{(0)} = \\mathbf{0} + \\text{Embed}\\big(\\text{clip}(r_i - r_j, -32, 32)\\big)',
+      formula: 'z_ij^(0) = 0 + Embed(clip(r_i - r_j, -32, 32))',
       params: {
         'Output c_z': 128,
         'Position Bins': '±32 (66 classes)',
@@ -397,8 +393,7 @@ export const esmfoldModel: FoldingModelSpec = {
       isTrunk: true,
       description:
         'Runs 4 full trunk + structure-module iterations (1 initial pass + 3 recycles). Before each iteration, detached previous trunk states (`s_s`, `s_z`) are LayerNorm-normalized and added to `s_s_0` / `s_z_0`, while previous backbone `[N, CA, C]` coordinates are converted into virtual Cβ–Cβ distances binned into 15 distance classes (`3.375–21.375 Å`) and embedded into `s_z`.',
-      formula:
-        's \\leftarrow s^{(0)} + \\text{LN}(\\hat{s}), \\quad z \\leftarrow z^{(0)} + \\text{LN}(\\hat{z}) + \\text{Embed}(\\text{disto}_{C\\beta}(\\hat{x}))',
+      formula: 's ← s^(0) + LN(ŝ),   z ← z^(0) + LN(ẑ) + Embed(disto_Cβ(x̂))',
       params: {
         'Max Recycles': 4,
         'Cβ Bins': '15 (3.375–21.375 Å)',
@@ -461,8 +456,7 @@ export const esmfoldModel: FoldingModelSpec = {
       },
       description:
         'Sequence track of ESMFold’s 48 `TriangularSelfAttentionBlock` layers (`c_s = 1024`, wider than AF2/AF3’s 384 to retain rich ESM-2 features). Each block projects pairwise bias via `PairToSequence`, applies LayerNorm + gated 32-head self-attention, and updates with a 4× `ResidueMLP` (`1024 → 4096 → 1024`).',
-      formula:
-        's \\leftarrow s + \\text{GatedMHA}(\\text{LN}(s),\\; b = \\text{PairToSeq}(z)); \\quad s \\leftarrow \\text{ResidueMLP}(s)',
+      formula: 's ← s + GatedMHA(LN(s),  b = PairToSeq(z));   s ← ResidueMLP(s)',
       params: {
         Blocks: 48,
         c_s: 1024,
@@ -522,8 +516,7 @@ export const esmfoldModel: FoldingModelSpec = {
       },
       description:
         'Pairwise geometric reasoning track of the 48 `TriangularSelfAttentionBlock` layers (`c_z = 128`). Each block injects updated sequence states via `SequenceToPair`, enforces triangle inequality geometry via Outgoing & Incoming Triangle Multiplication and Starting/Ending Node Triangle Attention (4 heads × 32 dim), and applies a 4× `ResidueMLP` (`128 → 512 → 128`).',
-      formula:
-        'z \\leftarrow z + \\text{SeqToPair}(s) + \\text{TriMul}_{\\text{out/in}}(z) + \\text{TriAttn}_{\\text{start/end}}(z)',
+      formula: 'z ← z + SeqToPair(s) + TriMul_out/in(z) + TriAttn_start/end(z)',
       params: {
         Blocks: 48,
         c_z: 128,
@@ -583,8 +576,7 @@ export const esmfoldModel: FoldingModelSpec = {
       isTrunk: true,
       description:
         'Linear projection bridge narrowing the 1024-d trunk sequence representation to `c_s = 384` (`trunk2sm_s`) and projecting the 128-d pairwise representation (`trunk2sm_z`) to match the OpenFold/AF2 `StructureModule` input dimensions.',
-      formula:
-        's_{\\text{sm}} = W_s s_s + b_s \\in \\mathbb{R}^{L \\times 384}, \\quad z_{\\text{sm}} = W_z s_z + b_z \\in \\mathbb{R}^{L \\times L \\times 128}',
+      formula: 's_sm = W_s s_s + b_s ∈ ℝ^(L × 384),   z_sm = W_z s_z + b_z ∈ ℝ^(L × L × 128)',
       params: {
         trunk2sm_s: '1024 → 384',
         trunk2sm_z: '128 → 128',
@@ -636,8 +628,7 @@ export const esmfoldModel: FoldingModelSpec = {
       },
       description:
         'Deterministic SE(3)-equivariant `StructureModule` (no diffusion sampling). Starting from identity rigid frames at the origin, 8 weight-shared **Invariant Point Attention (IPA)** layers attend jointly over 1D embeddings, 2D pair states, and 3D query/key/value points in each residue’s local frame, iteratively composing rigid backbone updates `T_i ∈ SE(3)` and predicting 7 torsion angles (`ω, φ, ψ, χ₁–χ₄`) via a 2-block ResNet.',
-      formula:
-        'T_i^{(k+1)} = T_i^{(k)} \\circ \\text{BackboneUpdate}\\big(\\text{IPA}(s_i, z_{ij}, T^{(k)})\\big), \\quad k = 1 \\dots 8',
+      formula: 'T_i^(k+1) = T_i^(k) ∘ BackboneUpdate(IPA(s_i, z_ij, T^(k))),   k = 1 … 8',
       params: {
         'IPA Layers': '8 (weight-shared)',
         'c_s / c_z': '384 / 128',
@@ -699,8 +690,7 @@ export const esmfoldModel: FoldingModelSpec = {
       isTrunk: true,
       description:
         'Constructs all heavy-atom 3D coordinates in `atom14` / `atom37` representation from the final IPA backbone rigid frames and predicted side-chain torsion angles. During recycles 1–3, the backbone `[N, CA, C]` coordinates infer virtual Cβ positions to compute the 15-bin recycled distogram.',
-      formula:
-        '\\text{CB} = -0.583(\\mathbf{b} \\times \\mathbf{c}) + 0.568\\mathbf{b} - 0.541\\mathbf{c} + \\text{CA}',
+      formula: 'CB = -0.583(b × c) + 0.568b - 0.541c + CA',
       params: {
         Representation: 'atom14 → atom37',
         'Output Format': 'PDB / mmCIF',
@@ -754,8 +744,7 @@ export const esmfoldModel: FoldingModelSpec = {
       wavePhase: 0.91,
       description:
         'Predicts per-atom local distance difference test confidence (`pLDDT`, 0–100) directly from the StructureModule’s final hidden `states` (`c_s = 384`) via a 3-layer MLP outputting 50 categorical bins per atom37 slot, reduced to an expected score by `categorical_lddt`.',
-      formula:
-        '\\text{pLDDT}_{i,a} = 100 \\sum_{b=1}^{50} \\text{softmax}(\\ell_{i,a})_b \\cdot v_b',
+      formula: 'pLDDT_i,a = 100 ∑_b=1^50 softmax(ℓ_i,a)_b · v_b',
       params: {
         Input: 'SM states [L, 384]',
         'Hidden Dim': 128,
@@ -810,8 +799,7 @@ export const esmfoldModel: FoldingModelSpec = {
       wavePhase: 0.92,
       description:
         'Projects the trunk pairwise state `s_z` (`c_z = 128`) into 64 aligned-error distance bins (up to 31 Å) to compute both the global predicted TM-score (`pTM`) and the full residue–residue Predicted Aligned Error (`PAE`) matrix.',
-      formula:
-        '\\text{PAE}_{ij} = \\mathbb{E}[e_{ij} \\mid W_{\\text{ptm}} z_{ij}], \\quad \\text{pTM} = \\max_i \\frac{1}{L}\\sum_j \\mathbb{E}\\Big[\\frac{1}{1 + (e_{ij}/d_0)^2}\\Big]',
+      formula: 'PAE_ij = 𝔼[e_ij | W_ptm z_ij],   pTM = max_i 1 / (L)∑_j 𝔼[1 / (1 + (e_ij)/d_0)^2]',
       params: {
         Input: 's_z [L, L, 128]',
         Bins: '64 (0–31 Å)',
@@ -859,8 +847,7 @@ export const esmfoldModel: FoldingModelSpec = {
       labelPlacement: 'bottom',
       description:
         'Auxiliary training and diagnostic heads attached directly to the Folding Trunk: `distogram_head` predicts symmetrized 64-bin Cβ–Cβ pairwise distances from `s_z`, while `lm_head` predicts masked amino-acid logits from `s_s`.',
-      formula:
-        'D_{ij} = \\tfrac{1}{2}(W_d z_{ij} + W_d z_{ji}), \\quad \\text{lm}_i = W_{\\text{lm}} s_i',
+      formula: 'D_ij = ½(W_d z_ij + W_d z_ji),   lm_i = W_lm s_i',
       params: {
         'Distogram Bins': 64,
         Symmetrized: 'Yes ((d + dᵀ)/2)',

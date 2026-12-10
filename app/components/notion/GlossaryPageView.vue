@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import GlossaryText from '~/components/notion/GlossaryText.vue'
+import MathFormula from '~/components/notion/MathFormula.vue'
 import SubcomponentVisual from '~/components/notion/visuals/SubcomponentVisual.vue'
 import {
   GLOSSARY_ENTRIES,
@@ -150,9 +151,7 @@ const filteredEntries = computed<GlossaryEntry[]>(() => {
       class="mt-5 overflow-x-auto rounded-md border border-n-border bg-[var(--n-callout-neutral)] px-5 py-4"
     >
       <p class="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-n-faint">Equation</p>
-      <code class="n-mono block whitespace-pre-wrap break-words text-[13.5px] text-n-text">{{
-        activeEntry.formula
-      }}</code>
+      <MathFormula :formula="activeEntry.formula" />
     </div>
 
     <!-- Visualization -->

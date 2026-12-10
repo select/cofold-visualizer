@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { navigateTo } from '#app'
+import { MODELS, getModelSlug } from '~/models/registry'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
 import { scoreFields } from '~/utils/search'
 
 interface PaletteItem {
   key: string
-  kind: 'chapter' | 'block'
+  kind: 'model' | 'chapter' | 'block'
   title: string
   subtitle: string
   meta: string
@@ -25,9 +27,37 @@ function close() {
   store.setCommandPaletteOpen(false)
 }
 
-const results = computed<{ chapters: PaletteItem[]; blocks: PaletteItem[] }>(() => {
+const results = computed<{
+  models: PaletteItem[]
+  chapters: PaletteItem[]
+  blocks: PaletteItem[]
+}>(() => {
   const q = query.value
   const model = store.activeModel
+
+  const models: PaletteItem[] = MODELS.filter(m => m.status === 'available')
+    .map(m => ({
+      key: `model-${m.id}`,
+      kind: 'model' as const,
+      title: m.name,
+      subtitle: m.tagline,
+      meta: m.id === store.activeModelId ? 'Active' : `/${getModelSlug(m.id)}`,
+      icon: 'i-lucide-layers',
+      run: () => {
+        store.setModel(m.id)
+        if (store.viewMode === 'compare') store.setViewMode('split')
+        void navigateTo(`/${getModelSlug(m.id)}`)
+      },
+      score: scoreFields(q, [
+        { text: m.name, weight: 3.5 },
+        { text: m.shortName, weight: 3 },
+        { text: m.id, weight: 2.5 },
+        { text: getModelSlug(m.id), weight: 2.5 },
+        { text: m.tagline, weight: 1.2 },
+        { text: m.tags.join(' '), weight: 1 },
+      ]),
+    }))
+    .filter(item => item.score > 0)
 
   const chapters: PaletteItem[] = model.steps
     .map(step => ({
@@ -73,13 +103,18 @@ const results = computed<{ chapters: PaletteItem[]; blocks: PaletteItem[] }>(() 
     .filter(item => item.score > 0)
 
   if (q.trim()) {
+    models.sort((a, b) => b.score - a.score)
     chapters.sort((a, b) => b.score - a.score)
     blocks.sort((a, b) => b.score - a.score)
   }
-  return { chapters, blocks }
+  return { models, chapters, blocks }
 })
 
-const flat = computed(() => [...results.value.chapters, ...results.value.blocks])
+const flat = computed(() => [
+  ...results.value.models,
+  ...results.value.chapters,
+  ...results.value.blocks,
+])
 
 watch(query, () => {
   activeIndex.value = 0
@@ -174,10 +209,16 @@ function indexOf(item: PaletteItem): number {
             class="min-h-0 flex-1 overflow-y-auto p-1.5"
             role="listbox"
           >
-            <template v-for="section in ['chapters', 'blocks'] as const" :key="section">
+            <template v-for="section in ['models', 'chapters', 'blocks'] as const" :key="section">
               <template v-if="results[section].length">
                 <p class="px-2.5 pb-1 pt-2 text-[11px] font-medium text-n-muted">
-                  {{ section === 'chapters' ? 'Walkthrough chapters' : '3D tensor blocks' }}
+                  {{
+                    section === 'models'
+                      ? 'Switch model'
+                      : section === 'chapters'
+                        ? 'Walkthrough chapters'
+                        : '3D tensor blocks'
+                  }}
                 </p>
                 <button
                   v-for="item in results[section]"

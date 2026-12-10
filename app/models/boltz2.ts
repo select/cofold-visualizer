@@ -177,7 +177,7 @@ export const boltz2Model: FoldingModelSpec = {
       },
       description:
         'Tokenized biomolecular inputs (proteins, nucleic acids, small-molecule ligands, covalent bonds, ions) augmented with Boltz-2 experimental method conditioning (`method_feature`: X-ray, cryo-EM, NMR, MD), bond-type embeddings, and reference 3D conformers.',
-      formula: 's_{\\text{inputs}} = \\text{InputEmbedder}(\\text{feats})',
+      formula: 's_inputs = InputEmbedder(feats)',
       params: {
         'Atom Dim': 128,
         'Token s / z': '384 / 128',
@@ -228,8 +228,7 @@ export const boltz2Model: FoldingModelSpec = {
       wavePhase: 0.16,
       description:
         'Encodes per-atom features and reference conformer coordinates through windowed local atom attention (`32` query × `128` key atom windows), pools atom embeddings into token representations, and concatenates token residue/profile/method features into `s_inputs`. Also supports `affinity=True` mode to re-embed ligand/receptor features for the AffinityModule.',
-      formula:
-        's_{\\text{inputs}} = [\\text{AtomPool}(a_\\ell) \\;\\|\\; f_{\\text{res}} \\;\\|\\; f_{\\text{profile}}]',
+      formula: 's_inputs = [AtomPool(a_ℓ)  ‖  f_res  ‖  f_profile]',
       params: {
         'Window Q / K': '32 / 128 atoms',
         'Output Dim': 384,
@@ -272,8 +271,7 @@ export const boltz2Model: FoldingModelSpec = {
       labelPlacement: 'bottom',
       description:
         'Boltz-2’s dedicated pairwise conditioning module for user-specified binding pockets and inter-chain contact restraints. Normalizes distance thresholds to `[4.0, 20.0] Å`, applies `FourierEmbedding`, and projects into `token_z = 128` with learned fallback vectors for unspecified/unselected pairs.',
-      formula:
-        'z_{\\text{contact}} = W_c\\big[c_{\\text{type}} \\;\\|\\; \\tilde{d} \\;\\|\\; \\text{Fourier}(\\tilde{d})\\big]',
+      formula: 'z_contact = W_c[c_type  ‖  d̃  ‖  Fourier(d̃)]',
       params: {
         'Cutoff Range': '4.0 – 20.0 Å',
         'Output c_z': 128,
@@ -319,8 +317,7 @@ export const boltz2Model: FoldingModelSpec = {
       wavePhase: 0.22,
       description:
         'Projects `s_inputs` into initial single (`s_init`, 384-d) and outer-sum pairwise (`z_init`, 128-d) representations, adding RelativePosition encodings (supporting cyclic chains), covalent `token_bonds`, `type_bonds`, and `ContactConditioning`.',
-      formula:
-        'z_{\\text{init}} = W_1 s + W_2 s^\\top + \\text{RelPos} + \\text{Bonds} + z_{\\text{contact}}',
+      formula: 'z_init = W_1 s + W_2 sᵀ + RelPos + Bonds + z_contact',
       params: {
         token_s: 384,
         token_z: 128,
@@ -374,8 +371,7 @@ export const boltz2Model: FoldingModelSpec = {
       isTrunk: true,
       description:
         'Adds LayerNorm-normalized and linearly projected previous trunk states (`s`, `z`) back into `s_init` and `z_init` across 4 iterations (`recycling_steps = 3`, or `5` for affinity prediction), running no-grad on early cycles and enabling gradients on the final cycle.',
-      formula:
-        's \\leftarrow s_{\\text{init}} + W_{r,s}\\text{LN}(s), \\quad z \\leftarrow z_{\\text{init}} + W_{r,z}\\text{LN}(z)',
+      formula: 's ← s_init + W_{r,s} LN(s),   z ← z_init + W_{r,z} LN(z)',
       params: {
         'Default Recycles': '4 (3 + 1)',
         'Affinity Recycles': 5,
@@ -436,8 +432,7 @@ export const boltz2Model: FoldingModelSpec = {
       },
       description:
         'Boltz-2’s upgraded `TemplateV2Module` encodes homologous PDB structures (38 distance bins `3.25–50.75 Å`, unit vectors, backbone/distogram masks, residue types) into `template_dim`, refines each template with `PairformerNoSeqModule`, and aggregates back into `z`.',
-      formula:
-        'z \\leftarrow z + W_u \\big(\\text{Mean}_t\\,\\text{ReLU}(\\text{PairformerNoSeq}(v_t))\\big)',
+      formula: 'z ← z + W_u (Mean_t ReLU(PairformerNoSeq(v_t)))',
       params: {
         'Distance Bins': '38 (3.25–50.75 Å)',
         Backbone: 'PairformerNoSeqModule',
@@ -498,7 +493,7 @@ export const boltz2Model: FoldingModelSpec = {
       },
       description:
         'Embeds subsampled evolutionary MSA sequences (`s_inputs` + MSA features) and runs 4 `MSALayer` blocks combining OuterProductMean into `z`, Pair-Weighted Averaging on `m`, and triangular pair updates, returning a residual pair update `Δz` while discarding `m`.',
-      formula: 'z \\leftarrow z + \\text{MSAModule}(z, s_{\\text{inputs}}, \\text{MSA})',
+      formula: 'z ← z + MSAModule(z, s_inputs, MSA)',
       params: {
         Blocks: 4,
         'MSA Dim': 64,
@@ -559,8 +554,7 @@ export const boltz2Model: FoldingModelSpec = {
       },
       description:
         'Boltz-2 scales the Pairformer trunk from 48 to **64 v2 layers** (`PairformerArgsV2.num_blocks = 64`). The single track refines `s [N_token, 384]` via 16-head `AttentionPairBiasV2` biased by `z` and a SwiGLU `Transition` MLP.',
-      formula:
-        's \\leftarrow s + \\text{AttnPairBiasV2}(\\text{LN}(s), z); \\quad s \\leftarrow s + \\text{Transition}(s)',
+      formula: 's ← s + AttnPairBiasV2(LN(s), z);   s ← s + Transition(s)',
       params: {
         Blocks: '64 (vs. 48 in AF3/Boltz-1)',
         token_s: 384,
@@ -622,8 +616,7 @@ export const boltz2Model: FoldingModelSpec = {
       },
       description:
         '64-block pairwise geometric reasoning stack (`c_z = 128`, supporting fused `cuequivariance` / Triton kernels via `use_kernels=True`). Enforces 3D triangle consistency across proteins, nucleic acids, and ligands, feeding Diffusion Conditioning, ConfidenceModule, DistogramModule, and the AffinityModule.',
-      formula:
-        'z \\leftarrow z + \\text{TriMul}_{\\text{out/in}}(z) + \\text{TriAttn}_{\\text{start/end}}(z) + \\text{Transition}(z)',
+      formula: 'z ← z + TriMul_out/in(z) + TriAttn_start/end(z) + Transition(z)',
       params: {
         Blocks: 64,
         token_z: 128,
@@ -675,8 +668,7 @@ export const boltz2Model: FoldingModelSpec = {
       wavePhase: 0.64,
       description:
         'Runs once after the 64-layer Pairformer to precompute atom-level representations (`q`, `c`, `to_keys`) and all attention pair biases (`atom_enc_bias`, `atom_dec_bias`, `token_trans_bias`), avoiding redundant pair projections across the 200 EDM reverse-diffusion steps.',
-      formula:
-        '(q, c, b_{\\text{enc}}, b_{\\text{dec}}, b_{\\text{tok}}) = \\text{DiffusionConditioning}(s, z, \\text{RelPos}, \\text{feats})',
+      formula: '(q, c, b_enc, b_dec, b_tok) = DiffusionConditioning(s, z, RelPos, feats)',
       params: {
         Evaluations: '1× (cached for 200 steps)',
         Outputs: '6 conditioning tensors',
@@ -726,7 +718,7 @@ export const boltz2Model: FoldingModelSpec = {
       wavePhase: 0.72,
       description:
         'Projects noisy all-atom coordinates `r_t` scaled by EDM `c_in(σ)` into local atom embeddings, runs 3 windowed atom-attention layers using precomputed `atom_enc_bias`, and aggregates into token states for the Diffusion Transformer.',
-      formula: 'a_t = \\text{AtomEnc}(c_{\\text{in}}(\\sigma_t) r_t, q, c, b_{\\text{enc}})',
+      formula: 'a_t = AtomEnc(c_in(σ_t) r_t, q, c, b_enc)',
       params: {
         'Window Q / K': '32 / 128 atoms',
         Layers: 3,
@@ -775,8 +767,7 @@ export const boltz2Model: FoldingModelSpec = {
       },
       description:
         '24-layer Diffusion Transformer (`d_model = 768`, 16 heads, AdaLN-Zero noise-level conditioning) performing global token-level denoising across 200 stochastic EDM steps with random SE(3) augmentation at every step.',
-      formula:
-        'a \\leftarrow a + \\alpha(\\sigma_t)\\text{MHA}(\\text{AdaLN}(a, \\sigma_t), b_{\\text{tok}})',
+      formula: 'a ← a + α(σ_t)MHA(AdaLN(a, σ_t), b_tok)',
       params: {
         Layers: 24,
         d_model: 768,
@@ -823,8 +814,7 @@ export const boltz2Model: FoldingModelSpec = {
       labelPlacement: 'bottom',
       description:
         'Broadcasts global denoised token states back to all heavy atoms, combines skip connections (`q_skip`, `c_skip`), runs 3 windowed atom-attention layers with `atom_dec_bias`, and projects to 3D coordinate updates `Δr ∈ ℝ^{N_atom × 3}`.',
-      formula:
-        '\\hat{x}_0 = c_{\\text{skip}}(\\sigma) r_t + c_{\\text{out}}(\\sigma)\\,\\text{AtomDec}(a, q_{\\text{skip}})',
+      formula: 'x̂_0 = c_skip(σ) r_t + c_out(σ) AtomDec(a, q_skip)',
       params: {
         Layers: 3,
         Output: 'Δr [N_atom, 3]',
@@ -868,8 +858,7 @@ export const boltz2Model: FoldingModelSpec = {
       wavePhase: 0.83,
       description:
         'Boltz-2’s signature inference-time steering engine (`get_potentials(..., boltz2=True)`): propagates `num_particles = 3` Feynman-Kac particle trajectories in parallel, applies gradient-based physical guidance updates (`PoseBusters`, `VDWOverlap`, `ChiralAtom`, `PlanarBond`, `StereoBond`, `Connections`, `SymmetricChainCOM`, `TemplateReference`), and resamples particles every 3 steps by Boltzmann energy.',
-      formula:
-        'w_k \\propto \\exp\\big(-\\beta\\,[E_{\\text{phys}}(\\hat{x}_0^{(k)}) - E_{\\text{prev}}^{(k)}]\\big)',
+      formula: 'w_k ∝ exp(-β [E_phys(x̂_0^(k)) - E_prev^(k)])',
       params: {
         'FK Particles': 3,
         'Resample Interval': 'Every 3 steps',
@@ -916,7 +905,7 @@ export const boltz2Model: FoldingModelSpec = {
       wavePhase: 0.86,
       description:
         'Final steered all-atom 3D coordinates (`sample_atom_coords`) across all chains and ligands. Every sample is scored by `ConfidenceModule`, and the highest-ipTM complex structure is selected as `coords_affinity` for binding affinity prediction.',
-      formula: 'x_{\\text{best}} = x_{\\arg\\max_k \\text{ipTM}(x_k)}',
+      formula: 'x_best = x_argmax_k ipTM(x_k)',
       params: {
         'EDM Steps': 200,
         Output: 'All-atom mmCIF / PDB',
@@ -966,8 +955,7 @@ export const boltz2Model: FoldingModelSpec = {
       wavePhase: 0.91,
       description:
         'Runs a 4-block Pairformer over detached trunk states (`s`, `z`), `s_inputs`, `ContactConditioning`, and the predicted 3D distance matrix of `sample_atom_coords` to predict `pLDDT`, `PAE`, `PDE`, `pTM`, `ipTM`, and `pair_chains_iptm`.',
-      formula:
-        '(\\text{pLDDT}, \\text{PAE}, \\text{ipTM}) = \\text{ConfidenceHeads}\\big(\\text{PF}_4(s, z, d(x_{\\text{pred}}))\\big)',
+      formula: '(pLDDT, PAE, ipTM) = ConfidenceHeads(PF_4(s, z, d(x_pred)))',
       params: {
         'Confidence Stack': '4× Pairformer',
         Metrics: 'pLDDT, PAE, PDE, pTM, ipTM',
@@ -1016,8 +1004,7 @@ export const boltz2Model: FoldingModelSpec = {
       labelPlacement: 'bottom',
       description:
         'Boltz-2’s dedicated small-molecule binding affinity predictor. Masks `z` to receptor–ligand and intra-ligand token pairs (`cross_pair_mask`), injects 64-bin 3D distances from the top-ipTM structure (`coords_affinity`), refines via `PairformerNoSeqModule`, pools over interface pairs, and averages a 2-model ensemble (`affinity_module1` + `affinity_module2`) with molecular-weight calibration (`mw ** 0.3`) to output both binder probability and `log10(IC50)`.',
-      formula:
-        '\\hat{y}_{\\text{IC50}} = 1.035\\,\\bar{y}_{\\text{ens}} - 0.600\\,\\text{MW}^{0.3} + 2.833',
+      formula: 'ŷ_IC50 = 1.035 ȳ_ens - 0.600 MW^0.3 + 2.833',
       params: {
         Ensemble: '2× AffinityModule',
         'Pair Mask': 'Receptor–Ligand + Ligand–Ligand',
@@ -1064,7 +1051,7 @@ export const boltz2Model: FoldingModelSpec = {
       labelPlacement: 'bottom',
       description:
         'Auxiliary trunk heads: `DistogramModule` projects symmetrized `z + zᵀ` into 64 pairwise distance bins (`2–22 Å`, also fed into `ConfidenceModule`), while `BFactorModule` predicts per-token crystallographic B-factor histograms from `s`.',
-      formula: 'p_{\\text{disto}} = W_d(z + z^\\top), \\quad p_{\\text{bfactor}} = W_b s',
+      formula: 'p_disto = W_d(z + zᵀ),   p_bfactor = W_b s',
       params: {
         'Distogram Bins': '64 (2.0–22.0 Å)',
         'B-Factor Head': 'Linear(token_s → num_bins)',

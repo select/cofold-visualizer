@@ -12,6 +12,10 @@ let resizeObserver: ResizeObserver | null = null
 
 function syncStepCameraAndFocus() {
   if (!engine) return
+  if (store.viewMode === 'canvas') {
+    engine.setFocus([], [])
+    return
+  }
   const step = store.activeStep
   if (!step) return
   engine.setFocus(step.focusBlockIds, step.highlightEdgeIds)
@@ -48,6 +52,20 @@ onMounted(() => {
       onHoverSubcomponent: meta => store.hoverSubcomponent(meta),
       onDoubleClickBlock: blockId => {
         if (blockId) store.toggleBlockExpanded(blockId)
+      },
+      onBackgroundClick: () => {
+        const wasInspecting = Boolean(
+          store.selectedBlockId ||
+          store.selectedSubcomponent ||
+          store.selectedInputSourceId ||
+          store.selectedOutputId
+        )
+        store.selectBlock(null)
+        store.selectInputSource(null)
+        store.selectOutput(null)
+        if (!wasInspecting && store.activeStepIndex > 0) {
+          store.goToStep(0)
+        }
       },
       onToggleStackMulti: (blockId, multi) => {
         store.setBlockStackMulti(blockId, multi)
@@ -107,6 +125,14 @@ watch(
   () => store.viewMode,
   mode => {
     engine?.setDocsOpen(mode !== 'canvas')
+    if (mode === 'canvas') {
+      engine?.setFocus([], [])
+    } else {
+      const step = store.activeStep
+      if (step) {
+        engine?.setFocus(step.focusBlockIds, step.highlightEdgeIds)
+      }
+    }
   }
 )
 

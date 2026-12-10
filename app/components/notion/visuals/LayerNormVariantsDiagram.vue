@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import MathFormula from '~/components/notion/MathFormula.vue'
 import { LAYERNORM_VARIANTS, type LayerNormVariantSpec } from '~/models/subcomponentDocs'
 
 const props = defineProps<{
@@ -365,11 +366,9 @@ const shortTabLabel: Record<string, string> = {
     <div class="space-y-3 p-4">
       <div>
         <h4 class="text-[14px] font-semibold text-n-text">{{ activeVariant.name }}</h4>
-        <code
-          class="n-mono mt-1.5 block overflow-x-auto rounded border border-n-border bg-n-bg/70 px-3 py-2 text-[12.5px] text-n-text"
-        >
-          {{ activeVariant.formula }}
-        </code>
+        <div class="mt-1.5 overflow-x-auto rounded border border-n-border bg-n-bg/70 px-3 py-2">
+          <MathFormula :formula="activeVariant.formula" compact />
+        </div>
       </div>
 
       <p class="text-[13.5px] leading-[1.6] text-n-text">{{ activeVariant.difference }}</p>

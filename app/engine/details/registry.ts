@@ -4,6 +4,7 @@ import { conditioningPlugin } from './conditioning'
 import { confidenceHeadsPlugin } from './confidenceHeads'
 import { diffusionSamplerPlugin } from './diffusionSampler'
 import { buildGenericSubStages } from './genericFallback'
+import { ipaStructurePlugin } from './ipaStructure'
 import { linearProjPlugin } from './linearProj'
 import { msaBlockPlugin } from './msaBlock'
 import { msaEmbedPlugin } from './msaEmbed'
@@ -31,6 +32,7 @@ const BUILTIN_PLUGINS: readonly DetailBuilderPlugin[] = [
   recycleGatePlugin,
   msaEmbedPlugin,
   diffusionSamplerPlugin,
+  ipaStructurePlugin,
 ]
 
 export function createDefaultDetailRegistry(): Map<string, DetailBuilderPlugin> {
