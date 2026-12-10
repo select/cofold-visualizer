@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { navigateTo } from '#app'
+import { navigateTo, useRuntimeConfig } from '#app'
 import { GLOSSARY_ENTRIES, type GlossaryCategory, type GlossaryEntry } from '~/models/glossary'
 import { MODELS, getModelSlug } from '~/models/registry'
 import { useVisualizerStore } from '~/stores/useVisualizerStore'
@@ -9,6 +9,7 @@ import type { WalkthroughStep } from '~/types/architecture'
 const emit = defineEmits<{ navigate: [] }>()
 
 const store = useVisualizerStore()
+const logoSrc = `${useRuntimeConfig().app.baseURL}logo.svg`
 
 const isMac = ref(true)
 onMounted(() => {
@@ -109,11 +110,7 @@ function openGlossaryTerm(termId: string) {
   <aside class="flex h-full w-[260px] flex-col bg-n-sidebar border-r border-n-border select-none">
     <!-- Workspace header -->
     <div class="flex items-center gap-2 px-3 pb-1 pt-2.5">
-      <span
-        class="grid h-5 w-5 shrink-0 place-items-center rounded bg-n-text text-[11px] font-semibold text-n-bg"
-      >
-        C
-      </span>
+      <img :src="logoSrc" alt="Co-Fold Visualized" class="h-6 w-auto shrink-0" />
       <span class="truncate text-sm font-semibold text-n-text">Co-Fold Visualized</span>
     </div>
 

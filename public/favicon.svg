@@ -1,42 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1e1e24" />
-      <stop offset="100%" stop-color="#111115" />
-    </linearGradient>
-    <linearGradient id="ribbon" x1="88" y1="310" x2="424" y2="200" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#06b6d4" />
-      <stop offset="45%" stop-color="#9333ea" />
-      <stop offset="78%" stop-color="#e11d48" />
-      <stop offset="100%" stop-color="#10b981" />
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <rect x="8" y="8" width="496" height="496" rx="104" stroke="#ffffff" stroke-opacity="0.1" stroke-width="4" />
-
-  <!-- Subtle 3D grid lines -->
-  <path d="M96 368 L416 368 M136 332 L376 332 M176 296 L336 296" stroke="#ffffff" stroke-opacity="0.07" stroke-width="3" stroke-linecap="round" />
-
-  <!-- Recycling arc -->
-  <path d="M162 216 C162 118, 342 118, 342 216" stroke="#f59e0b" stroke-width="14" stroke-linecap="round" stroke-opacity="0.85" fill="none" />
-  <polygon points="342,232 329,208 355,208" fill="#f59e0b" />
-
-  <!-- Connecting ribbon -->
-  <path d="M104 282 C164 282, 180 232, 232 232 C284 232, 296 292, 348 292 C384 292, 396 256, 414 256" stroke="url(#ribbon)" stroke-width="18" stroke-linecap="round" fill="none" />
-
-  <!-- 3D Architecture Blocks -->
-  <!-- Input (Cyan) -->
-  <rect x="86" y="246" width="52" height="72" rx="12" fill="#0891b2" stroke="#67e8f9" stroke-width="4" />
-  <!-- Pairformer Trunk (Purple) -->
-  <rect x="196" y="192" width="68" height="108" rx="14" fill="#7e22ce" stroke="#d8b4fe" stroke-width="4" />
-  <line x1="214" y1="208" x2="214" y2="284" stroke="#d8b4fe" stroke-opacity="0.4" stroke-width="3" />
-  <line x1="230" y1="208" x2="230" y2="284" stroke="#d8b4fe" stroke-opacity="0.4" stroke-width="3" />
-  <line x1="246" y1="208" x2="246" y2="284" stroke="#d8b4fe" stroke-opacity="0.4" stroke-width="3" />
-  <!-- Diffusion (Rose) -->
-  <rect x="298" y="218" width="58" height="86" rx="13" fill="#be123c" stroke="#fda4af" stroke-width="4" />
-  <!-- 3D Complex / Confidence (Emerald) -->
-  <circle cx="404" cy="256" r="28" fill="#059669" stroke="#6ee7b7" stroke-width="4" />
-  <circle cx="397" cy="249" r="6" fill="#ecfdf5" />
-  <circle cx="413" cy="261" r="5" fill="#ecfdf5" />
-  <circle cx="400" cy="266" r="4" fill="#ecfdf5" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <g transform="translate(64,64) scale(0.9850) translate(-229.36,-248.44)">
+    <g xmlns="http://www.w3.org/2000/svg" style="fill:none" id="g408"><path d="m 172.5,233.7 v 34.11 c 0,1.216 0.64,2.368 1.728,3.008 l 20.8,12.16 c 1.088,0.64 2.368,0.64 3.456,0 l 19.01,-11.78 c 1.024,-0.64 1.6,-1.728 1.6,-2.88 v -35.2 c 0,-1.216 -0.64,-2.368 -1.664,-2.944 l -19.52,-11.84 c -1.088,-0.64 -2.432,-0.64 -3.52,0 l -20.22,12.22 c -1.088,0.64 -1.664,1.856 -1.664,3.136 z" fill="#ffffff" stroke="#020202" stroke-width="5.025" id="path1-5" /><g id="g409" transform="translate(-10)"><path d="m 226.9,222.4 v 55.23 c 0,1.088 0.576,2.112 1.536,2.688 l 4.8,2.752 c 0.96,0.576 2.112,0.512 3.008,-0.064 l 9.472,-6.144 c 0.832,-0.576 1.344,-1.536 1.344,-2.56 v -54.72 c 0,-1.152 -0.576,-2.24 -1.6,-2.816 l -4.544,-2.944 c -1.216,-0.64 -2.688,-0.64 -3.84,0.064 l -8.512,5.568 c -1.024,0.704 -1.664,1.792 -1.664,2.944 z" fill="#e9e9e9" id="path3-2" /><path d="m 235.8,225.7 v 55.55 l 10.43,-5.76 0.32,-56.83 z" fill="#c9c9c9" id="path4-9" /><path d="m 230.1,220.7 5.696,4.8 10.62,-7.232 -7.232,-4.608 -9.088,7.04 z" fill="#fafafa" id="path5-1" /><path d="m 226.9,222.4 v 55.23 c 0,1.088 0.576,2.112 1.536,2.688 l 4.8,2.752 c 0.96,0.576 2.112,0.512 3.008,-0.064 l 9.472,-6.144 c 0.832,-0.576 1.344,-1.536 1.344,-2.56 v -54.72 c 0,-1.152 -0.576,-2.24 -1.6,-2.816 l -4.544,-2.944 c -1.216,-0.64 -2.688,-0.64 -3.84,0.064 l -8.512,5.568 c -1.024,0.704 -1.664,1.792 -1.664,2.944 z" stroke="#020202" stroke-width="5.025" id="path6-2" /></g><path d="m 194.3,249.5 c -4.416,-1.92 -9.408,-5.248 -9.408,-10.11 0,-4.864 4.544,-7.936 8.128,-7.936 2.176,0 3.456,1.536 3.456,3.136 0,1.856 -1.664,2.88 -1.664,4.288 0,1.792 2.432,3.008 4.544,3.008 l -5.056,7.616 z" fill="#04a893" stroke="#0d2e2b" stroke-width="1.505" id="path7-7" /><path d="m 200.8,250.2 c 3.52,2.176 6.4,5.248 6.4,10.18 0,6.08 -5.056,10.3 -8.32,10.3 -2.176,0 -3.328,-1.664 -3.328,-3.328 0,-2.688 2.88,-2.944 2.88,-5.248 0,-2.368 -3.456,-3.328 -6.4,-3.328 z" fill="#04a893" stroke="#0d2e2b" stroke-width="1.505" id="path8-0" /><path d="m 203.5,235.1 c -1.216,0 -2.176,0.512 -2.176,1.856 0,7.552 -17.66,12.54 -17.66,22.46 0,5.376 3.136,7.488 5.056,7.488 1.088,0 1.344,-0.768 1.344,-2.432 0,-10.3 17.47,-15.74 17.47,-23.81 0,-3.584 -1.92,-5.568 -4.032,-5.568 z" fill="#f9700b" stroke="#592111" stroke-width="1.505" id="path9-9" /><path d="m 194.1,240.1 c 0.64,1.792 2.752,2.496 4.544,2.368 -0.128,0.512 -0.768,1.152 -1.536,1.728 -1.6,-0.64 -3.904,-2.112 -3.904,-3.968 z" fill="#006862" id="path10-3" /><path d="m 192.4,257.9 c 2.816,-0.256 5.824,0.896 5.824,3.456 0,0.704 -0.448,1.728 -0.896,2.304 -0.448,-2.624 -3.968,-3.584 -6.336,-3.2 z" fill="#006862" id="path11-6" /><g id="g410" transform="translate(-12)"><path d="m 248.1,233.7 v 34.11 c 0,1.216 0.64,2.368 1.728,3.008 l 21.82,12.29 c 1.088,0.576 2.368,0.576 3.392,-0.064 l 21.57,-12.99 c 1.024,-0.64 1.6,-1.728 1.6,-2.88 v -31.87 c 0,-1.152 -0.576,-2.24 -1.6,-2.816 l -21.95,-12.99 c -1.216,-0.64 -2.688,-0.64 -3.904,0 l -20.86,12.29 c -1.152,0.32 -1.792,1.088 -1.792,1.92 z" fill="#ffffff" stroke="#020202" stroke-width="5.025" id="path2-6" /><path d="m 263.9,265.9 c -2.56,-1.28 -3.648,-4.416 -3.648,-7.424 0,-4.544 2.88,-7.616 6.144,-8.704 0.768,-0.256 -0.64,-2.752 -1.088,-4.992 -1.28,-6.016 2.816,-10.5 7.936,-10.5 5.056,0 7.808,3.968 7.424,8.384 -0.192,3.2 -2.176,6.336 -1.664,6.592 4.032,1.92 6.912,4.864 6.912,9.024 0,3.52 -1.664,6.592 -4.608,7.744" stroke="#064cf2" stroke-linecap="round" stroke-width="5.67" id="path12-0" /><path d="m 263,258.7 c 1.344,0.832 2.432,2.816 1.664,5.696" stroke="#064cf2" stroke-width="2.835" id="path13-6" /></g></g>
+  </g>
 </svg>
